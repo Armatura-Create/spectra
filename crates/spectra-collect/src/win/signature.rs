@@ -19,8 +19,8 @@ use windows::Win32::Security::Cryptography::Catalog::{
     CryptCATAdminReleaseContext, CryptCATCatalogInfoFromContext,
 };
 use windows::Win32::Security::Cryptography::{
-    BCRYPT_SHA256_ALGORITHM, CERT_CONTEXT, CERT_NAME_ISSUER_FLAG, CERT_NAME_SIMPLE_DISPLAY_TYPE,
-    CertGetNameStringW,
+    BCRYPT_SHA1_ALGORITHM, BCRYPT_SHA256_ALGORITHM, CERT_CONTEXT, CERT_NAME_ISSUER_FLAG,
+    CERT_NAME_SIMPLE_DISPLAY_TYPE, CertGetNameStringW,
 };
 use windows::Win32::Security::WinTrust::{
     WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_CATALOG_INFO, WINTRUST_DATA, WINTRUST_DATA_0,
@@ -189,11 +189,11 @@ fn catalog(path: &Path, path_w: &[u16]) -> Option<SignatureInfo> {
     let file = std::fs::File::open(path).ok()?;
     let file_handle = HANDLE(file.as_raw_handle());
     // SHA-256 catalogs first (modern Windows), then SHA-1 (older/third-party catalogs).
-    [BCRYPT_SHA256_ALGORITHM, PCWSTR::null()]
+    [BCRYPT_SHA256_ALGORITHM, BCRYPT_SHA1_ALGORITHM]
         .into_iter()
         .find_map(|algorithm| {
             let mut admin = 0isize;
-            // SAFETY: valid out pointer; a null algorithm selects SHA-1.
+            // SAFETY: valid out pointer; algorithm names are static constants.
             unsafe { CryptCATAdminAcquireContext2(&mut admin, None, algorithm, None, None).ok()? };
             let result = catalog_with_admin(admin, file_handle, path_w);
             // SAFETY: releases the context acquired above exactly once.

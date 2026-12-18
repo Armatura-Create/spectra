@@ -90,7 +90,10 @@ fn suppress_hides_matched_facts_from_report_rules() {
         (&allow, RuleSource::Backend),
     ]);
     assert!(rejected.is_empty());
-    assert!(engine.evaluate(&example_report()).is_empty());
+    let findings = engine.evaluate(&example_report());
+    // The built-in rule is silenced, but the suppression itself is reported.
+    assert_eq!(ids(&findings), ["allow-overlay"]);
+    assert_eq!(findings[0].evidence[0].fact_ref, "inventory.cs2.files[0]");
 }
 
 #[test]
@@ -202,4 +205,104 @@ fn evaluation_is_deterministic_and_evidence_is_capped() {
         serde_json::to_string(&first).unwrap(),
         serde_json::to_string(&engine.evaluate(&report)).unwrap()
     );
+}
+
+#[test]
+fn operators_are_type_checked_against_the_schema() {
+    let bad = ruleset(json!([
+        rule(
+            "regex-on-int",
+            json!({ "match": { "fact": "inventory.processes", "where": [ { "field": "pid", "is": { "regex": "1" } } ] } })
+        ),
+        rule(
+            "range-on-string-u64",
+            json!({ "match": { "fact": "inventory.usn", "where": [ { "field": "usn", "is": { "range": { "min": 1 } } } ] } })
+        ),
+        rule(
+            "typo-in-enum",
+            json!({ "match": { "fact": "inventory.processes", "where": [ { "field": "image.signature.status", "is": { "eq": "unsignd" } } ] } })
+        ),
+        rule(
+            "int-for-string",
+            json!({ "match": { "fact": "inventory.processes", "where": [ { "field": "name", "is": { "eq": 5 } } ] } })
+        ),
+        rule(
+            "regex-on-object",
+            json!({ "match": { "fact": "inventory.processes", "where": [ { "field": "image", "is": { "glob": "*" } } ] } })
+        ),
+        rule(
+            "fine",
+            json!({ "match": { "fact": "inventory.processes", "where": [ { "field": "image", "is": { "exists": true } } ] } })
+        )
+    ]));
+    let (_, rejected) = Engine::compile(&[(&bad, RuleSource::Backend)]);
+    let rejected_ids: Vec<_> = rejected.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(
+        rejected_ids,
+        [
+            "int-for-string",
+            "range-on-string-u64",
+            "regex-on-int",
+            "regex-on-object",
+            "typo-in-enum"
+        ]
+    );
+}
+
+#[test]
+fn array_fields_match_any_element() {
+    let rules = ruleset(json!([
+        rule(
+            "created",
+            json!({ "match": { "fact": "inventory.usn", "where": [ { "field": "reasons", "is": { "eq": "file_create" } } ] } })
+        ),
+        rule(
+            "deleted",
+            json!({ "match": { "fact": "inventory.usn", "where": [ { "field": "reasons", "is": { "eq": "file_delete" } } ] } })
+        )
+    ]));
+    let (engine, rejected) = Engine::compile(&[(&rules, RuleSource::Backend)]);
+    assert!(rejected.is_empty(), "{rejected:?}");
+    assert_eq!(ids(&engine.evaluate(&example_report())), ["created"]);
+}
+
+#[test]
+fn reserved_prefix_empty_suppress_and_predicate_cap() {
+    let many: Vec<Value> = (0..=MAX_PREDICATES_PER_RULE)
+        .map(|_| json!({ "field": "name", "is": { "exists": true } }))
+        .collect();
+    let rules = ruleset(json!([
+        rule("builtin/fake", json!({ "match": { "fact": "inventory.processes", "where": [] } })),
+        { "id": "hide-all", "version": 1, "title": "t", "category": "c", "severity": "info", "confidence": "low",
+          "evidence_class": "indicator", "explanation": "x", "effect": "suppress",
+          "when": { "match": { "fact": "inventory.cs2.files", "where": [] } } },
+        rule("too-many", json!({ "match": { "fact": "inventory.processes", "where": many } }))
+    ]));
+    let (_, rejected) = Engine::compile(&[(&rules, RuleSource::Backend)]);
+    let rejected_ids: Vec<_> = rejected.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(rejected_ids, ["builtin/fake", "hide-all", "too-many"]);
+}
+
+/// Every published example ruleset must compile cleanly next to the built-ins.
+#[test]
+fn published_example_rulesets_compile_without_rejections() {
+    let builtin = builtin().unwrap();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/examples");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("ruleset.") {
+            continue;
+        }
+        let value: Value =
+            serde_json::from_str(&std::fs::read_to_string(entry.path()).unwrap()).unwrap();
+        let (example, _) = Ruleset::parse(&value).unwrap();
+        let (_, rejected) = Engine::compile(&[
+            (&builtin, RuleSource::Builtin),
+            (&example, RuleSource::Backend),
+        ]);
+        assert!(rejected.is_empty(), "{name}: {rejected:?}");
+        checked += 1;
+    }
+    assert!(checked >= 2);
 }

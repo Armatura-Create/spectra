@@ -66,14 +66,14 @@
         }
       },
       {
-        "id": "community.example/loader-and-cleanup",
+        "id": "community.example/loader-and-test-signing",
         "version": 1,
-        "title": "Known loader artefact together with a cleared event log",
+        "title": "Known loader artefact together with test-signing mode",
         "category": "anti_forensics",
         "severity": "critical",
         "confidence": "medium",
         "evidence_class": "heuristic",
-        "explanation": "A file used by a known loader exists and the Security event log was cleared in the inventory window.",
+        "explanation": "A file used by a known loader exists and Windows test-signing mode is enabled (unsigned drivers can load).",
         "when": {
           "all": [
             {
@@ -96,7 +96,7 @@
               }
             },
             {
-              "finding": "builtin/eventlog-cleared"
+              "finding": "builtin/test-signing-enabled"
             }
           ]
         }

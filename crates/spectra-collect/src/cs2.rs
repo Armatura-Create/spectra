@@ -82,7 +82,7 @@ pub fn launch_options(steam_root: &Path, account_id: u32) -> Option<String> {
     if truncated {
         return None;
     }
-    steam::parse_launch_options(&text)
+    steam::parse_launch_options(&text).map(|options| crate::redact::arguments(&options))
 }
 
 /// Files of one directory (not recursive) passing `keep`, sorted by path.
@@ -122,6 +122,7 @@ pub fn inventory(
     game_files.truncate(MAX_GAME_FILES);
 
     let mut config_dirs = vec![join_all(&location.install, CONFIG_DIR)];
+    let no_active_account = active_account.is_none();
     config_dirs.extend(active_account.iter().map(|id| {
         join_all(
             steam_root,
@@ -158,6 +159,12 @@ pub fn inventory(
         configs,
         demos,
     });
+    if no_active_account {
+        // D36: without a logged-in account we do not guess whose configs to read.
+        collected
+            .limitations
+            .push("no_active_steam_account_user_configs_skipped".into());
+    }
     for dir in missing {
         // Stable code in `limitations`, the path in the error message.
         collected.note("missing_directory", dir);
@@ -166,42 +173,6 @@ pub fn inventory(
         collected.mark_truncated();
     }
     collected
-}
-
-/// D35: values of `*password*` cvars (rcon_password, sv_password, password, …) are
-/// replaced: the admin sees that one is set, the backend never gets the secret.
-pub const REDACTED: &str = "\"[redacted]\"";
-
-pub fn redact_passwords(cfg: &str) -> String {
-    cfg.split_inclusive('\n')
-        .map(|line| {
-            let (code, comment) = match line.find("//") {
-                Some(i) => line.split_at(i),
-                None => (line, ""),
-            };
-            let commands: Vec<String> = code
-                .split(';')
-                .map(|command| {
-                    let trimmed = command.trim_start();
-                    let indent = &command[..command.len() - trimmed.len()];
-                    let name = trimmed.split_whitespace().next().unwrap_or("");
-                    let ends_line = trimmed.ends_with('\n');
-                    let has_value = !trimmed[name.len()..].trim().is_empty();
-                    if name.to_ascii_lowercase().contains("password") && has_value {
-                        let tail = if ends_line && comment.is_empty() {
-                            "\n"
-                        } else {
-                            " "
-                        };
-                        format!("{indent}{name} {REDACTED}{tail}")
-                    } else {
-                        command.to_owned()
-                    }
-                })
-                .collect();
-            format!("{}{comment}", commands.join(";"))
-        })
-        .collect()
 }
 
 fn read_configs(dirs: &[PathBuf]) -> (Vec<ConfigFile>, bool) {
@@ -215,7 +186,7 @@ fn read_configs(dirs: &[PathBuf]) -> (Vec<ConfigFile>, bool) {
         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         let limit = MAX_CONFIG_BYTES.min(budget);
         let (content, cut) = match read_limited(&path, limit) {
-            Ok((text, cut)) if limit > 0 => (Some(redact_passwords(&text)), cut),
+            Ok((text, cut)) if limit > 0 => (Some(crate::redact::cfg(&text)), cut),
             _ => (None, size > 0),
         };
         budget -= content.as_ref().map_or(0, String::len).min(budget);
@@ -316,26 +287,6 @@ mod tests {
             Path::new(&missing.message)
                 .ends_with(join_all(Path::new(""), &["csgo", "bin", "win64"]))
         );
-    }
-
-    #[test]
-    fn passwords_are_redacted_everything_else_kept() {
-        let cfg = "rcon_password \"hunter2\"\nsv_password secret; bind w +forward\n// password \"in comment\" stays\nname \"Player\"\n  Password abc // why\nbind mouse1 +attack";
-        let out = redact_passwords(cfg);
-        assert!(
-            !out.contains("hunter2") && !out.contains("secret") && !out.contains("abc"),
-            "{out}"
-        );
-        assert!(out.contains("rcon_password \"[redacted]\""), "{out}");
-        assert!(out.contains("bind w +forward"), "{out}");
-        assert!(out.contains("// password \"in comment\" stays"), "{out}");
-        assert!(
-            out.contains("name \"Player\"") && out.ends_with("bind mouse1 +attack"),
-            "{out}"
-        );
-        assert_eq!(out.lines().count(), cfg.lines().count());
-        // A bare cvar name without a value is left alone.
-        assert_eq!(redact_passwords("sv_password\n"), "sv_password\n");
     }
 
     #[test]

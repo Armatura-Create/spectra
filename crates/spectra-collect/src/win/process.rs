@@ -119,12 +119,12 @@ fn command_line(process: HANDLE) -> Option<String> {
         }
         std::slice::from_raw_parts(header.Buffer.0, usize::from(header.Length) / 2)
     };
-    Some(
-        String::from_utf16_lossy(text)
-            .chars()
-            .take(MAX_COMMAND_LINE_CHARS)
-            .collect(),
-    )
+    // D35: secrets in arguments (+rcon_password …) never enter the report.
+    let line: String = String::from_utf16_lossy(text)
+        .chars()
+        .take(MAX_COMMAND_LINE_CHARS)
+        .collect();
+    Some(crate::redact::arguments(&line))
 }
 
 /// All processes with image metadata (cached per path) and, per D28, the command

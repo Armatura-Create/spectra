@@ -11,8 +11,13 @@
 //! - `all` / `any` / `not`: boolean logic; evidence is the union of true branches.
 //! - `finding`: true if that rule produced a finding (correlation); inherits its evidence.
 //! - `effect: suppress`: evaluated first; matched elements are invisible to
-//!   `report` rules (known-good software). Suppress rules cannot use `finding`.
-//! - A missing or `null` field matches only `exists: false`.
+//!   `report` rules (known-good software). Suppress rules cannot use `finding`,
+//!   need at least one predicate per `match`, and still produce a finding (with
+//!   their own severity) listing what they hid — suppression is never silent.
+//! - A missing or `null` field matches only `exists: false`; for an array field
+//!   a predicate holds if it holds for any element.
+//! - Operators are type-checked against the report schema at compile time
+//!   (`regex` on a number, `range` on a string, an unknown enum value → rejected).
 
 pub mod facts;
 pub mod glob;
@@ -24,12 +29,16 @@ use serde_json::Value;
 use spectra_protocol::report::{EvidenceRef, Finding, RejectedRule, RuleSource};
 use spectra_protocol::rules::{Condition, Effect, Rule, Ruleset, Scalar, Test};
 
-use crate::facts::SchemaPaths;
+use crate::facts::{FieldType, Kind, SchemaPaths};
 
 /// Evidence entries kept per finding.
 pub const MAX_EVIDENCE: usize = 50;
 /// Compiled size limit per regular expression.
-pub const MAX_REGEX_BYTES: usize = 1 << 20;
+pub const MAX_REGEX_BYTES: usize = 256 * 1024;
+/// Predicates per rule (bounded evaluation cost).
+pub const MAX_PREDICATES_PER_RULE: usize = 64;
+/// Rule ids with this prefix are reserved for the client's built-in rules.
+pub const BUILTIN_PREFIX: &str = "builtin/";
 
 /// Version of the built-in rules shipped with this client.
 pub const BUILTIN_VERSION: &str = "2026.12.1";
@@ -84,33 +93,19 @@ impl Engine {
         let mut rejected = Vec::new();
         let mut seen = HashSet::new();
         let mut compiled = Vec::new();
-        let reject = |rejected: &mut Vec<RejectedRule>, id: &str, reason: String| {
-            rejected.push(RejectedRule {
-                id: id.to_owned(),
-                reason,
-            });
-        };
 
         for (ruleset, source) in rulesets {
             for rule in &ruleset.rules {
-                if !seen.insert(rule.id.clone()) {
-                    reject(&mut rejected, &rule.id, "duplicate rule id".into());
-                    continue;
-                }
-                match compile_cond(&rule.when, &paths) {
-                    Ok(when) if rule.effect == Effect::Suppress && uses_finding(&when) => {
-                        reject(
-                            &mut rejected,
-                            &rule.id,
-                            "suppress rules cannot reference findings".into(),
-                        );
-                    }
+                match compile_rule(rule, *source, &paths, &mut seen) {
                     Ok(when) => compiled.push(Compiled {
                         rule: rule.clone(),
                         source: *source,
                         when,
                     }),
-                    Err(reason) => reject(&mut rejected, &rule.id, reason),
+                    Err(reason) => rejected.push(RejectedRule {
+                        id: rule.id.clone(),
+                        reason,
+                    }),
                 }
             }
         }
@@ -130,44 +125,80 @@ impl Engine {
             suppressed: HashSet::new(),
             produced: HashMap::new(),
         };
-        for rule in &self.suppress {
-            if let Some(evidence) = state.eval(&rule.when) {
+        let mut findings = Vec::new();
+        for compiled in &self.suppress {
+            if let Some(mut evidence) = state.eval(&compiled.when) {
+                dedup(&mut evidence);
                 state
                     .suppressed
-                    .extend(evidence.into_iter().map(|(fact_ref, _)| fact_ref));
+                    .extend(evidence.iter().map(|(fact_ref, _)| fact_ref.clone()));
+                findings.push(finding(compiled, &evidence));
             }
         }
-        let mut findings = Vec::new();
         for compiled in &self.report {
             let Some(mut evidence) = state.eval(&compiled.when) else {
                 continue;
             };
             dedup(&mut evidence);
-            let rule = &compiled.rule;
-            findings.push(Finding {
-                id: rule.id.clone(),
-                rule_id: rule.id.clone(),
-                rule_version: rule.version,
-                source: compiled.source,
-                category: rule.category.clone(),
-                severity: rule.severity,
-                confidence: rule.confidence,
-                evidence_class: rule.evidence_class,
-                title: rule.title.clone(),
-                explanation: rule.explanation.clone(),
-                evidence: evidence
-                    .iter()
-                    .take(MAX_EVIDENCE)
-                    .map(|(fact_ref, summary)| EvidenceRef {
-                        fact_ref: fact_ref.clone(),
-                        summary: summary.clone(),
-                    })
-                    .collect(),
-            });
-            state.produced.insert(rule.id.clone(), evidence);
+            findings.push(finding(compiled, &evidence));
+            state.produced.insert(compiled.rule.id.clone(), evidence);
         }
         findings.sort_by(|a, b| a.rule_id.cmp(&b.rule_id));
         findings
+    }
+}
+
+fn compile_rule(
+    rule: &Rule,
+    source: RuleSource,
+    paths: &SchemaPaths,
+    seen: &mut HashSet<String>,
+) -> Result<Cond, String> {
+    if !seen.insert(rule.id.clone()) {
+        return Err("duplicate rule id".into());
+    }
+    if source != RuleSource::Builtin && rule.id.starts_with(BUILTIN_PREFIX) {
+        return Err(format!(
+            "the `{BUILTIN_PREFIX}` prefix is reserved for built-in rules"
+        ));
+    }
+    if count_predicates(&rule.when) > MAX_PREDICATES_PER_RULE {
+        return Err(format!("more than {MAX_PREDICATES_PER_RULE} predicates"));
+    }
+    let when = compile_cond(&rule.when, paths)?;
+    if rule.effect == Effect::Suppress {
+        if uses_finding(&when) {
+            return Err("suppress rules cannot reference findings".into());
+        }
+        if has_empty_match(&when) {
+            return Err("suppress rules need at least one predicate per match".into());
+        }
+    }
+    Ok(when)
+}
+
+/// One finding per rule; `id` is the rule id (unique within a report).
+fn finding(compiled: &Compiled, evidence: &[(String, String)]) -> Finding {
+    let rule = &compiled.rule;
+    Finding {
+        id: rule.id.clone(),
+        rule_id: rule.id.clone(),
+        rule_version: rule.version,
+        source: compiled.source,
+        category: rule.category.clone(),
+        severity: rule.severity,
+        confidence: rule.confidence,
+        evidence_class: rule.evidence_class,
+        title: rule.title.clone(),
+        explanation: rule.explanation.clone(),
+        evidence: evidence
+            .iter()
+            .take(MAX_EVIDENCE)
+            .map(|(fact_ref, summary)| EvidenceRef {
+                fact_ref: fact_ref.clone(),
+                summary: summary.clone(),
+            })
+            .collect(),
     }
 }
 
@@ -176,12 +207,30 @@ fn dedup(evidence: &mut Vec<(String, String)>) {
     evidence.retain(|(fact_ref, _)| seen.insert(fact_ref.clone()));
 }
 
+fn count_predicates(cond: &Condition) -> usize {
+    match cond {
+        Condition::All(cs) | Condition::Any(cs) => cs.iter().map(count_predicates).sum(),
+        Condition::Not(c) => count_predicates(c),
+        Condition::Match(m) => m.predicates.len(),
+        Condition::Finding(_) => 0,
+    }
+}
+
 fn uses_finding(cond: &Cond) -> bool {
     match cond {
         Cond::All(cs) | Cond::Any(cs) => cs.iter().any(uses_finding),
         Cond::Not(c) => uses_finding(c),
         Cond::Finding(_) => true,
         Cond::Match { .. } => false,
+    }
+}
+
+fn has_empty_match(cond: &Cond) -> bool {
+    match cond {
+        Cond::All(cs) | Cond::Any(cs) => cs.iter().any(has_empty_match),
+        Cond::Not(c) => has_empty_match(c),
+        Cond::Finding(_) => false,
+        Cond::Match { predicates, .. } => predicates.is_empty(),
     }
 }
 
@@ -258,10 +307,13 @@ fn compile_cond(cond: &Condition, paths: &SchemaPaths) -> Result<Cond, String> {
             }
             let mut predicates = Vec::with_capacity(m.predicates.len());
             for p in &m.predicates {
-                if !paths.has_field(&m.fact, &p.field) {
+                let Some(field_type) = paths.field_type(&m.fact, &p.field) else {
                     return Err(format!("`{}` has no field `{}`", m.fact, p.field));
-                }
-                predicates.push((p.field.clone(), compile_test(&p.is)?));
+                };
+                let check = compile_test(&p.is)
+                    .and_then(|check| type_check(&check, &field_type).map(|()| check))
+                    .map_err(|e| format!("`{}.{}`: {e}", m.fact, p.field))?;
+                predicates.push((p.field.clone(), check));
             }
             Cond::Match {
                 fact: m.fact.clone(),
@@ -289,6 +341,43 @@ fn compile_test(test: &Test) -> Result<Check, String> {
         },
         Test::Exists(b) => Check::Exists(*b),
     })
+}
+
+/// Rejects operators that can never match the field's schema type.
+fn type_check(check: &Check, field: &FieldType) -> Result<(), String> {
+    let scalar_ok = |s: &Scalar| -> Result<(), String> {
+        let fits = matches!(
+            (s, field.kind),
+            (Scalar::Str(_), Kind::String)
+                | (Scalar::Int(_), Kind::Integer)
+                | (Scalar::Bool(_), Kind::Boolean)
+        );
+        if !fits {
+            return Err(format!("value {s:?} does not fit a {:?} field", field.kind));
+        }
+        if let (Scalar::Str(value), Some(allowed)) = (s, &field.allowed) {
+            if !allowed.contains(value) {
+                return Err(format!("`{value}` is not one of {allowed:?}"));
+            }
+        }
+        Ok(())
+    };
+    match check {
+        Check::Exists(_) => Ok(()),
+        _ if field.kind == Kind::Object => Err("only `exists` applies to an object".into()),
+        Check::Eq(s) => scalar_ok(s),
+        Check::In(list) | Check::NotIn(list) => list.iter().try_for_each(scalar_ok),
+        Check::Regex(_) | Check::Glob(_) if field.kind == Kind::String => Ok(()),
+        Check::Regex(_) | Check::Glob(_) => Err(format!(
+            "regex/glob need a string field, not {:?}",
+            field.kind
+        )),
+        Check::Range { .. } if field.kind == Kind::Integer => Ok(()),
+        Check::Range { .. } => Err(format!(
+            "range needs an integer field, not {:?}",
+            field.kind
+        )),
+    }
 }
 
 type Evidence = Vec<(String, String)>;
@@ -340,14 +429,22 @@ fn check_field(element: &Value, field: &str, check: &Check) -> bool {
     match (check, facts::field(element, field)) {
         (Check::Exists(expected), value) => value.is_some() == *expected,
         (_, None) => false,
-        (Check::Eq(s), Some(value)) => scalar_eq(value, s),
-        (Check::In(list), Some(value)) => list.iter().any(|s| scalar_eq(value, s)),
-        (Check::NotIn(list), Some(value)) => !list.iter().any(|s| scalar_eq(value, s)),
-        (Check::Regex(re), Some(value)) => value.as_str().is_some_and(|text| re.is_match(text)),
-        (Check::Glob(pattern), Some(value)) => value
+        (_, Some(Value::Array(items))) => items.iter().any(|item| check_value(item, check)),
+        (_, Some(value)) => check_value(value, check),
+    }
+}
+
+fn check_value(value: &Value, check: &Check) -> bool {
+    match check {
+        Check::Exists(expected) => !value.is_null() == *expected,
+        Check::Eq(s) => scalar_eq(value, s),
+        Check::In(list) => list.iter().any(|s| scalar_eq(value, s)),
+        Check::NotIn(list) => !list.iter().any(|s| scalar_eq(value, s)),
+        Check::Regex(re) => value.as_str().is_some_and(|text| re.is_match(text)),
+        Check::Glob(pattern) => value
             .as_str()
             .is_some_and(|text| glob::matches(pattern, text)),
-        (Check::Range { min, max }, Some(value)) => value
+        Check::Range { min, max } => value
             .as_i64()
             .is_some_and(|n| min.is_none_or(|m| n >= m) && max.is_none_or(|m| n <= m)),
     }

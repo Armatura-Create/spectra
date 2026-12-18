@@ -42,6 +42,13 @@ cargo run -p spectra-collect --example dump > dump.json
 | 13 | `processes.check.limitations` | Есть `N_processes_not_openable_with_limited_access` (защищённые процессы) — это нормально. |
 | 14 | `elapsed_ms` | Порядок секунд; если > 60 с — хэширование образов слишком медленное, сообщить. |
 
+### Эталон чистой установки CS2 (обязательно для P6)
+
+Встроенное правило `builtin/unsigned-module-in-cs2-dir` имеет severity `high` и участвует в `critical`-корреляции. Если чистая установка CS2 содержит хоть одну неподписанную DLL в `game\bin\win64` или `game\csgo\bin\win64`, правило будет срабатывать у всех игроков.
+
+1. На машине без модов и оверлеев сохранить `cs2.value.files` из `dump.json` в `fixtures/clean-cs2-files.json` (без личных путей — только относительные имена и `signature`).
+2. Сообщить, есть ли файлы со `status` ≠ `valid`. Если есть — правило нужно сузить или понизить, иначе критерий P6 «нет high/critical на чистом корпусе» не выполнен.
+
 ### Хэндлы к `cs2.exe` (D12 — критично)
 
 1. Запустить CS2, открыть Process Explorer → View → Lower Pane View → Handles.

@@ -11,6 +11,7 @@
 
 pub mod cs2;
 pub mod files;
+pub mod redact;
 pub mod steam;
 pub mod vdf;
 #[cfg(windows)]

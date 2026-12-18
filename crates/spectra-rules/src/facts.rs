@@ -117,14 +117,90 @@ impl SchemaPaths {
     }
 
     pub fn has_field(&self, collection: &str, field: &str) -> bool {
-        let Some(element) = self.element(collection) else {
-            return false;
-        };
-        field
-            .split('.')
-            .try_fold(element, |node, key| self.property(node, key))
-            .is_some()
+        self.field_type(collection, field).is_some()
     }
+
+    /// Type of a field per the report schema (`None` if the field does not exist).
+    pub fn field_type(&self, collection: &str, field: &str) -> Option<FieldType> {
+        let element = self.element(collection)?;
+        let node = field
+            .split('.')
+            .try_fold(element, |node, key| self.property(node, key))?;
+        Some(self.type_of(node))
+    }
+
+    fn type_of(&self, node: &Value) -> FieldType {
+        let node = self.resolve(node);
+        if primary_type(node) == Some("array") {
+            let items = node.get("items").map_or(&Value::Null, |i| self.resolve(i));
+            return FieldType {
+                array: true,
+                ..self.type_of(items)
+            };
+        }
+        // Enums: `{"type":"string","enum":[…]}`, possibly split over `oneOf`.
+        let mut allowed: Vec<String> = Vec::new();
+        let mut collect = |n: &Value| {
+            if let Some(values) = n.get("enum").and_then(Value::as_array) {
+                allowed.extend(values.iter().filter_map(Value::as_str).map(str::to_owned));
+            }
+            if let Some(value) = n.get("const").and_then(Value::as_str) {
+                allowed.push(value.to_owned());
+            }
+        };
+        collect(node);
+        if let Some(options) = node.get("oneOf").and_then(Value::as_array) {
+            options.iter().for_each(|o| collect(self.resolve(o)));
+        }
+        if !allowed.is_empty() {
+            return FieldType {
+                kind: Kind::String,
+                array: false,
+                allowed: Some(allowed),
+            };
+        }
+        let kind = match primary_type(node) {
+            Some("string") => Kind::String,
+            Some("integer") => Kind::Integer,
+            Some("boolean") => Kind::Boolean,
+            _ => Kind::Object,
+        };
+        FieldType {
+            kind,
+            array: false,
+            allowed: None,
+        }
+    }
+}
+
+/// `"type": "x"` or `"type": ["x", "null"]` → `x`.
+fn primary_type(node: &Value) -> Option<&str> {
+    match node.get("type")? {
+        Value::String(t) => Some(t),
+        Value::Array(types) => types
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|t| *t != "null"),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    String,
+    Integer,
+    Boolean,
+    /// Objects (and anything else): only `exists` applies.
+    Object,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldType {
+    pub kind: Kind,
+    /// An array of `kind`: a predicate holds if it holds for any element.
+    pub array: bool,
+    /// Allowed values of an enum field.
+    pub allowed: Option<Vec<String>>,
 }
 
 impl Default for SchemaPaths {
@@ -157,6 +233,50 @@ mod tests {
         assert!(paths.has_field("identity_binding.steam.known_accounts", "steamid64"));
         assert!(!paths.has_field("inventory.processes", "image.signature.stauts"));
         assert!(!paths.has_field("inventory.processes", "ext"));
+    }
+
+    #[test]
+    fn field_types_and_enums() {
+        let paths = SchemaPaths::new();
+        let status = paths
+            .field_type("inventory.processes", "image.signature.status")
+            .unwrap();
+        assert_eq!(status.kind, Kind::String);
+        assert!(status.allowed.unwrap().contains(&"unsigned".to_owned()));
+        assert_eq!(
+            paths.field_type("inventory.processes", "pid").unwrap().kind,
+            Kind::Integer
+        );
+        assert_eq!(
+            paths
+                .field_type("environment.security", "secure_boot")
+                .unwrap()
+                .kind,
+            Kind::Boolean
+        );
+        let reasons = paths.field_type("inventory.usn", "reasons").unwrap();
+        assert!(reasons.array && reasons.kind == Kind::String);
+        assert_eq!(
+            paths.field_type("inventory.usn", "usn").unwrap().kind,
+            Kind::String,
+            "64-bit as string"
+        );
+        assert_eq!(
+            paths
+                .field_type("inventory.processes", "image")
+                .unwrap()
+                .kind,
+            Kind::Object
+        );
+        assert_eq!(
+            paths
+                .field_type("checks", "stage")
+                .unwrap()
+                .allowed
+                .unwrap()
+                .len(),
+            10
+        );
     }
 
     #[test]

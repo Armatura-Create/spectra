@@ -91,7 +91,7 @@
         ],
         "evidence_class": "observable",
         "explanation": "An unsigned executable module that is not part of the game was found next to CS2 binaries.",
-        "id": "a1d0c6e8-3f7a-4c2b-9b1e-5d6f7a8b9c0d",
+        "id": "community.example/unsigned-dll-near-cs2",
         "rule_id": "community.example/unsigned-dll-near-cs2",
         "rule_version": 3,
         "severity": "high",
@@ -256,7 +256,7 @@
     "rules": {
       "backend_ruleset": {
         "id": "community.example",
-        "sha256": "1987b8e97f11eeb50729e9ff7607d9352cb4cb8ba6d0e26a5db6069f7e74daba",
+        "sha256": "7b5d47e81d18ec3b13f0323a1a77d267665f82f5e7d98807b1fd945bfc905cf6",
         "version": "2026.12.1"
       },
       "builtin_version": "2026.12.1",
@@ -275,6 +275,6 @@
     "alg": "Ed25519",
     "canonicalization": "JCS-RFC8785",
     "public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
-    "value": "sWs-Rry8iOOWPk1s__lcRMnoKuvAP1a7tTpaJ4t0-CFXD28HwuMyozLQ5xaIkRKxHXvwiW9ERobJ5bajs2K7AQ"
+    "value": "HsLi8VrTs5fYRwks1AKkldD3LRQpVbOMaXK1phs2KVSyfya1MUgHh2OeuaGaO1RVnYsgBo0BCJpHeamvfVbRCg"
   }
 }
