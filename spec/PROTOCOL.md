@@ -14,6 +14,7 @@ the files next to it, is everything you need. You do not need to read the client
 | `schemas/*.schema.json` | JSON Schema 2020-12 of every message, **generated from the client's types** (source of truth for shapes) |
 | `examples/*.json` | Valid examples; each is checked against its schema and the client types in CI |
 | `test-vectors/*.json` and `examples/report-envelope.test-vector.json` | Deterministic signatures to test your verification code |
+| `../mock-server` (Rust) | Executable reference behaviour of this document; run it to see real responses (`cargo run -p mock-server -- --help`) |
 
 ## 1. What the client guarantees, and what it doesn't
 
@@ -89,7 +90,7 @@ Spectra-Signature: base64url(Ed25519(payload))
 payload = METHOD "\n" PATH_AND_QUERY "\n" TIMESTAMP "\n" NONCE "\n" hex(SHA-256(body))
 ```
 
-- `METHOD` is upper-case. `PATH_AND_QUERY` is the request path as sent, **including** the `api_base` path (for example `/spectra-api/v1/sessions/s1/state`). `hex` is lower-case. For an empty body it is the SHA-256 of zero bytes.
+- `METHOD` is upper-case. `PATH_AND_QUERY` is the request path as sent, **including** the `api_base` path (for example `/spectra-api/v1/sessions/s1/state`). `body` is the request body **exactly as transmitted**: for the gzip report upload it is the compressed bytes, so you can verify the signature before decompressing. `hex` is lower-case. For an empty body (GET) it is the SHA-256 of zero bytes.
 - You MUST verify with the key registered at claim, using strict Ed25519 verification (reject non-canonical signatures and small-order keys). Reject if `|your_now − TIMESTAMP| > 60 s`. Reject a nonce already seen for this session within at least 120 s. Respond 401 with `signature_invalid` or `replay_detected`.
 - Player clocks are often wrong. The client computes `offset = server_time − local_now` from your responses and signs with `local_now + offset`. Keep `server_time` accurate.
 - Test your implementation against [`test-vectors/request-signature.json`](test-vectors/request-signature.json).

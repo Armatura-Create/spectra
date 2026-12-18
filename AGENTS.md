@@ -85,14 +85,18 @@
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo check --workspace --target x86_64-pc-windows-msvc
+cargo check --workspace --exclude mock-server --target x86_64-pc-windows-msvc
 ```
+
+Кросс-проверка под Windows с Mac работает только для crate **без C-кода**. ring (TLS) компилирует C, а для этого нужен MSVC SDK, которого на Mac нет. Поэтому crate с TLS (`mock-server`, позже `spectra-core`, `spectra-app`) исключаются из этой команды и проверяются только нативной сборкой на Windows. `spectra-collect` (windows-rs, чистый Rust) обязан проходить кросс-проверку.
 
 ### Текущее состояние (обновлять в конце каждой фазы)
 
 - **P1 — готово (ждёт ревью владельца).** `crates/spectra-protocol`: источник сессии, discovery, JCS, подписи, все сообщения, события SSE, правила/пробы, отчёт. `spec/`: `PROTOCOL.md`, `openapi.yaml`, `schemas/` (генерируются из типов: `SPECTRA_BLESS=1 cargo test -p spectra-protocol`), `examples/` и `test-vectors/` (проверяются тестами; векторы независимо сверены OpenSSL).
 - Известные дыры P1: словарь фактов/полей правил и id встроенных правил не специфицированы до P6 (сейчас надёжен только режим «только пробы»); `openapi.yaml` проверен только как YAML, не линтером OpenAPI; CI ещё нет — проверки запускаются локально.
-- **Следующая фаза — P2 (mock-server).** P0 (спайк) — только на Windows.
+- **P2 — готово (ждёт ревью владельца).** `mock-server/`: весь контракт на axum + TLS (rustls/ring, CA генерируется при старте), проверка подписей/nonce/окна времени, согласие при claim, идемпотентный отчёт, SSE с replay, чат, `/mock/*` для управления сессиями и событиями. 15 HTTP-тестов воспроизводят каждый код ошибки. Запуск: `cargo run -p mock-server -- --rules --chat` (CA пишется в `mock-server-data/mock-ca.pem`). Медиа (WHIP/WHEP) не эмулируются — в P8 нужен MediaMTX.
+- Открытый вопрос к P3: TLS-провайдер клиента. ring в rustls помечен устаревшим (нет постквантового обмена ключами); aws-lc-rs даёт PQ, но может потребовать cmake/NASM при сборке на Windows.
+- **Следующая фаза — P3 (ядро сессии `spectra-core`).** P0 (спайк) — только на Windows.
 - На Windows ещё ничего не запускалось. Спайк P0 не начат (нужна Windows-машина).
 
 ## 8. Тесты
