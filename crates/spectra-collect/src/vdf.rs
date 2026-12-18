@@ -31,7 +31,10 @@ impl Vdf {
     /// Child by key; keys are case-insensitive in Valve files.
     pub fn get(&self, key: &str) -> Option<&Vdf> {
         match self {
-            Vdf::Obj(entries) => entries.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v),
+            Vdf::Obj(entries) => entries
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(key))
+                .map(|(_, v)| v),
             Vdf::Str(_) => None,
         }
     }
@@ -58,12 +61,18 @@ impl Vdf {
 
 /// Parses a whole document into a root object.
 pub fn parse(text: &str) -> Result<Vdf, VdfError> {
-    let mut tokens = Tokens { chars: text.trim_start_matches('\u{feff}').chars().peekable() };
+    let mut tokens = Tokens {
+        chars: text.trim_start_matches('\u{feff}').chars().peekable(),
+    };
     let entries = parse_entries(&mut tokens, 0, false)?;
     Ok(Vdf::Obj(entries))
 }
 
-fn parse_entries(tokens: &mut Tokens<'_>, depth: usize, nested: bool) -> Result<Vec<(String, Vdf)>, VdfError> {
+fn parse_entries(
+    tokens: &mut Tokens<'_>,
+    depth: usize,
+    nested: bool,
+) -> Result<Vec<(String, Vdf)>, VdfError> {
     if depth > MAX_DEPTH {
         return Err(VdfError::TooDeep);
     }
@@ -137,7 +146,9 @@ impl Tokens<'_> {
 
     fn next(&mut self) -> Result<Option<Token>, VdfError> {
         self.skip_trivia();
-        let Some(c) = self.chars.next() else { return Ok(None) };
+        let Some(c) = self.chars.next() else {
+            return Ok(None);
+        };
         Ok(Some(match c {
             '{' => Token::Open,
             '}' => Token::Close,
@@ -208,7 +219,10 @@ mod tests {
     fn parses_library_folders() {
         let doc = parse(LIBRARY_FOLDERS).unwrap();
         let root = doc.get("LibraryFolders").unwrap(); // case-insensitive
-        assert_eq!(root.at(&["1", "path"]).and_then(Vdf::as_str), Some("D:\\SteamLibrary"));
+        assert_eq!(
+            root.at(&["1", "path"]).and_then(Vdf::as_str),
+            Some("D:\\SteamLibrary")
+        );
         assert!(root.at(&["1", "apps", "730"]).is_some());
         assert_eq!(root.at(&["0", "label"]).and_then(Vdf::as_str), Some(""));
     }
@@ -222,7 +236,14 @@ mod tests {
 
     #[test]
     fn rejects_malformed_input_without_panicking() {
-        for bad in ["\"a\" {", "\"a\"", "}", "{", "\"a\" \"unterminated", "\"a\" }"] {
+        for bad in [
+            "\"a\" {",
+            "\"a\"",
+            "}",
+            "{",
+            "\"a\" \"unterminated",
+            "\"a\" }",
+        ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }
         let deep = "a {".repeat(MAX_DEPTH + 2);

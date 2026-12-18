@@ -31,14 +31,23 @@ pub struct Cs2Location {
 
 /// Finds the CS2 install through the Steam libraries.
 pub fn locate(steam_root: &Path) -> Option<Cs2Location> {
-    let folders = std::fs::read_to_string(steam_root.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
-    steam::parse_library_folders(&folders, steam_root).into_iter().find_map(|library| {
-        let manifest_path = library.join(format!("steamapps/appmanifest_{CS2_APP_ID}.acf"));
-        let (text, _) = read_limited(&manifest_path, MAX_VDF_BYTES).ok()?;
-        let manifest = steam::parse_app_manifest(&text)?;
-        let install = library.join("steamapps/common").join(manifest.install_dir.as_deref()?);
-        install.is_dir().then_some(Cs2Location { library, install, manifest })
-    })
+    let folders = std::fs::read_to_string(steam_root.join("steamapps/libraryfolders.vdf"))
+        .unwrap_or_default();
+    steam::parse_library_folders(&folders, steam_root)
+        .into_iter()
+        .find_map(|library| {
+            let manifest_path = library.join(format!("steamapps/appmanifest_{CS2_APP_ID}.acf"));
+            let (text, _) = read_limited(&manifest_path, MAX_VDF_BYTES).ok()?;
+            let manifest = steam::parse_app_manifest(&text)?;
+            let install = library
+                .join("steamapps/common")
+                .join(manifest.install_dir.as_deref()?);
+            install.is_dir().then_some(Cs2Location {
+                library,
+                install,
+                manifest,
+            })
+        })
 }
 
 /// CS2 launch options for a Steam account (`userdata\<id>\config\localconfig.vdf`).
@@ -65,7 +74,12 @@ fn list(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
 }
 
 /// Inventory of the installation. `account_ids` select `userdata\<id>\730\local\cfg`.
-pub fn inventory(steam_root: &Path, location: &Cs2Location, account_ids: &[u32], launch_options: Option<String>) -> Collected<Cs2Inventory> {
+pub fn inventory(
+    steam_root: &Path,
+    location: &Cs2Location,
+    account_ids: &[u32],
+    launch_options: Option<String>,
+) -> Collected<Cs2Inventory> {
     let mut limitations = Vec::new();
 
     let mut game_files = Vec::new();
@@ -81,7 +95,11 @@ pub fn inventory(steam_root: &Path, location: &Cs2Location, account_ids: &[u32],
     game_files.truncate(MAX_GAME_FILES);
 
     let mut config_dirs = vec![location.install.join("game/csgo/cfg")];
-    config_dirs.extend(account_ids.iter().map(|id| steam_root.join(format!("userdata/{id}/730/local/cfg"))));
+    config_dirs.extend(
+        account_ids
+            .iter()
+            .map(|id| steam_root.join(format!("userdata/{id}/730/local/cfg"))),
+    );
     let (configs, configs_truncated) = read_configs(&config_dirs);
 
     let mut demos: Vec<DemoFile> = DEMO_DIRS
@@ -119,7 +137,10 @@ fn read_configs(dirs: &[PathBuf]) -> (Vec<ConfigFile>, bool) {
     let mut configs = Vec::new();
     let mut budget = MAX_CONFIG_TOTAL;
     let mut truncated = false;
-    for path in dirs.iter().flat_map(|dir| list(dir, |p| has_extension(p, &["cfg"]))) {
+    for path in dirs
+        .iter()
+        .flat_map(|dir| list(dir, |p| has_extension(p, &["cfg"])))
+    {
         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         let limit = MAX_CONFIG_BYTES.min(budget);
         let (content, cut) = match read_limited(&path, limit) {
@@ -128,7 +149,12 @@ fn read_configs(dirs: &[PathBuf]) -> (Vec<ConfigFile>, bool) {
         };
         budget -= content.as_ref().map_or(0, String::len).min(budget);
         truncated |= cut;
-        configs.push(ConfigFile { path: path.display().to_string(), size, content, truncated: cut });
+        configs.push(ConfigFile {
+            path: path.display().to_string(),
+            size,
+            content,
+            truncated: cut,
+        });
     }
     (configs, truncated)
 }
@@ -144,15 +170,37 @@ mod tests {
         let library = dir.0.join("Library");
         dir.write(
             "Steam/steamapps/libraryfolders.vdf",
-            format!(r#""libraryfolders" {{ "1" {{ "path" "{}" "apps" {{ "730" "1" }} }} }}"#, library.display().to_string().replace('\\', "\\\\")).as_bytes(),
+            format!(
+                r#""libraryfolders" {{ "1" {{ "path" "{}" "apps" {{ "730" "1" }} }} }}"#,
+                library.display().to_string().replace('\\', "\\\\")
+            )
+            .as_bytes(),
         );
-        dir.write("Library/steamapps/appmanifest_730.acf", br#""AppState" { "installdir" "CS2" "buildid" "777" }"#);
+        dir.write(
+            "Library/steamapps/appmanifest_730.acf",
+            br#""AppState" { "installdir" "CS2" "buildid" "777" }"#,
+        );
         dir.write("Library/steamapps/common/CS2/game/bin/win64/cs2.exe", b"MZ");
-        dir.write("Library/steamapps/common/CS2/game/bin/win64/dxgi.dll", b"MZ");
-        dir.write("Library/steamapps/common/CS2/game/bin/win64/readme.txt", b"no");
-        dir.write("Library/steamapps/common/CS2/game/csgo/cfg/autoexec.cfg", b"bind mwheeldown +jump");
-        dir.write("Library/steamapps/common/CS2/game/csgo/replays/match.dem", b"HL2DEMO");
-        dir.write("Steam/userdata/22202/730/local/cfg/config.cfg", &vec![b'x'; MAX_CONFIG_BYTES + 10]);
+        dir.write(
+            "Library/steamapps/common/CS2/game/bin/win64/dxgi.dll",
+            b"MZ",
+        );
+        dir.write(
+            "Library/steamapps/common/CS2/game/bin/win64/readme.txt",
+            b"no",
+        );
+        dir.write(
+            "Library/steamapps/common/CS2/game/csgo/cfg/autoexec.cfg",
+            b"bind mwheeldown +jump",
+        );
+        dir.write(
+            "Library/steamapps/common/CS2/game/csgo/replays/match.dem",
+            b"HL2DEMO",
+        );
+        dir.write(
+            "Steam/userdata/22202/730/local/cfg/config.cfg",
+            &vec![b'x'; MAX_CONFIG_BYTES + 10],
+        );
         dir.write("Steam/userdata/22202/config/localconfig.vdf", br#""UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "apps" { "730" { "LaunchOptions" "-novid" } } } } } }"#);
         steam
     }
@@ -169,15 +217,34 @@ mod tests {
         let collected = inventory(&steam, &location, &[22202], options);
         let inv = &collected.value;
 
-        let names: Vec<_> = inv.files.iter().map(|f| Path::new(&f.path).file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let names: Vec<_> = inv
+            .files
+            .iter()
+            .map(|f| {
+                Path::new(&f.path)
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
         assert_eq!(names, ["cs2.exe", "dxgi.dll"], "only executables, sorted");
         assert_eq!(inv.demos.len(), 1);
         assert_eq!(inv.configs.len(), 2);
-        let big = inv.configs.iter().find(|c| c.path.ends_with("config.cfg")).unwrap();
+        let big = inv
+            .configs
+            .iter()
+            .find(|c| c.path.ends_with("config.cfg"))
+            .unwrap();
         assert!(big.truncated && big.content.as_ref().unwrap().len() == MAX_CONFIG_BYTES);
         // One binary dir is missing in the fake install, and a config was cut.
         assert_eq!(collected.status, CheckStatus::Partial);
-        assert!(collected.limitations.iter().any(|l| l.contains("csgo/bin/win64")));
+        assert!(
+            collected
+                .limitations
+                .iter()
+                .any(|l| l.contains("csgo/bin/win64"))
+        );
     }
 
     #[test]

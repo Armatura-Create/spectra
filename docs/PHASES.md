@@ -109,7 +109,7 @@ flowchart LR
 
 **Цель.** Первые реальные данные с Windows.
 
-**Файлы.** `crates/spectra-collect/src/{lib.rs, win.rs (обёртки unsafe), system.rs, identity.rs, displays.rs, process.rs, signature.rs, steam.rs, vdf.rs, cs2.rs}`.
+**Файлы.** `crates/spectra-collect/src/{lib.rs, vdf.rs, steam.rs, cs2.rs, files.rs}`, `src/win/{mod.rs, os.rs, identity.rs, displays.rs, process.rs, signature.rs}`, `examples/dump.rs`, чек-лист `docs/WINDOWS_TESTING.md`.
 
 **Функциональность.** 9.1, 9.2 (включая 7.1: SID интерактивного пользователя, `HKU\<SID>`, режим повышения), 9.3 (только `QUERY_LIMITED`), 9.4 (WinVerifyTrust + каталоги, кэш), 9.5, 9.8, 9.11. Подключение к оркестратору P3.
 

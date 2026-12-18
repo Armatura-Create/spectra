@@ -56,7 +56,7 @@
 
 - Rust **stable**, edition 2024. Workspace в корне, crate в `crates/`.
 - Новые crate/модули добавляются **в своей фазе**, без «каркаса на будущее».
-- `unsafe` — **только** в `crates/spectra-collect/src/win*.rs`, маленькими функциями, у каждого блока комментарий `// SAFETY:` с инвариантом. В workspace стоит `unsafe_code = "forbid"`, а `forbid` нельзя ослабить на уровне модуля — поэтому `spectra-collect` (фаза P4) получает **собственную** таблицу `[lints]` вместо `lints.workspace = true`, с `unsafe_code = "deny"` и `#[allow(unsafe_code)]` только на модулях `win*`.
+- `unsafe` — **только** в `crates/spectra-collect/src/win/`, маленькими функциями, у каждого блока комментарий `// SAFETY:` с инвариантом. В workspace стоит `unsafe_code = "forbid"`, а `forbid` нельзя ослабить на уровне модуля — поэтому `spectra-collect` (фаза P4) получает **собственную** таблицу `[lints]` вместо `lints.workspace = true`, с `unsafe_code = "deny"` и `#[allow(unsafe_code)]` только на модуле `win`; там же действует `clippy::undocumented_unsafe_blocks = deny`. Проверка Windows-кода с Mac: `cargo xwin clippy -p spectra-collect --all-targets --target x86_64-pc-windows-msvc -- -D warnings`.
 - Windows-код — под `#[cfg(windows)]`; платформонезависимые crate (`spectra-protocol`, `spectra-rules`, `spectra-core` без сборщиков) не тянут `windows`.
 - Ошибки: `thiserror` в библиотеках, `anyhow` только в бинарниках. Никаких `unwrap()/expect()` в не-тестовом коде, кроме доказуемых инвариантов с комментарием.
 - Ни одна проверка не может уронить скан: таймаут + перехват паники → статус `failed` (DESIGN §14).
@@ -101,7 +101,8 @@ cargo xwin check --workspace --all-targets --all-features --target x86_64-pc-win
 - Профиль release не должен ставить `panic = "abort"`: перехват паник проверок держится на unwind.
 - Для P7: tokio при завершении ждёт запущенные `spawn_blocking`, поэтому зависший сборщик может не дать приложению выйти. Рантайм приложения нужно гасить через `shutdown_timeout`.
 - Клиент не следует HTTP-редиректам, ограничивает ответы 4 МиБ, подписывает по монотонно отсчитанному `server_time` и не ретраит отказ TLS-сертификата. Всё это покрыто E2E-тестами, не ослаблять.
-- **Следующая фаза — P4 (сбор I, Windows).** Код пишется и проверяется `cargo xwin check` на Mac, запускается только на Windows. P0 (спайк) — только на Windows.
+- **P4 — написан, НЕ запускался на Windows.** `crates/spectra-collect`: VDF-парсер, Steam (SteamID, loginusers без имён, библиотеки, манифест, launch options), CS2 (поиск, исполняемые файлы игры, cfg с лимитами, демо), FileMeta с ограниченным SHA-256. В `win/`: ОС и безопасность из реестра, режим повышения и SID игрока (владелец explorer.exe), Steam из `HKU\<SID игрока>`, мониторы, процессы (только `QUERY_LIMITED`, cmdline по D28), Authenticode embedded+catalog с подписантом, version info. На Mac: 11 тестов на платформонезависимую часть, Windows-часть проходит `xwin check` и `xwin clippy`. Чек-лист запуска — `docs/WINDOWS_TESTING.md`. Подключения сборщиков к `spectra-core::scan` ещё нет — это задача P6/P7.
+- **Следующее:** прогнать `docs/WINDOWS_TESTING.md` на Windows (P4 + P0); на Mac можно продолжать P5 (вслепую, как P4) или P6 (движок правил, чистый Rust).
 - На Windows ещё ничего не запускалось. Спайк P0 не начат (нужна Windows-машина).
 
 ## 8. Тесты

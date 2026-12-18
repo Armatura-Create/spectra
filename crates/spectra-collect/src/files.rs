@@ -5,14 +5,17 @@ use std::io::{self, Read};
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
-use spectra_protocol::report::{FileMeta, HashSkip, SignatureInfo, SignatureKind, SignatureStatus};
+use spectra_protocol::report::{FileMeta, HashSkip, SignatureInfo};
+#[cfg(not(windows))]
+use spectra_protocol::report::{SignatureKind, SignatureStatus};
 
 /// Files larger than this are not hashed (DESIGN §9.4).
 pub const MAX_HASH_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Executable types kept in inventories (DESIGN §9.7).
-pub const EXECUTABLE_EXTENSIONS: [&str; 14] =
-    ["exe", "dll", "sys", "scr", "com", "bat", "cmd", "ps1", "vbs", "js", "ahk", "lua", "jar", "py"];
+pub const EXECUTABLE_EXTENSIONS: [&str; 14] = [
+    "exe", "dll", "sys", "scr", "com", "bat", "cmd", "ps1", "vbs", "js", "ahk", "lua", "jar", "py",
+];
 
 /// Case-insensitive extension check (Windows paths).
 pub fn has_extension(path: &Path, extensions: &[&str]) -> bool {
@@ -60,7 +63,11 @@ pub fn file_meta(path: &Path) -> FileMeta {
 }
 
 fn skip_reason(e: &io::Error) -> HashSkip {
-    if e.kind() == io::ErrorKind::PermissionDenied { HashSkip::AccessDenied } else { HashSkip::Error }
+    if e.kind() == io::ErrorKind::PermissionDenied {
+        HashSkip::AccessDenied
+    } else {
+        HashSkip::Error
+    }
 }
 
 /// Streaming SHA-256, lower-case hex.
@@ -75,13 +82,19 @@ pub fn sha256_file(path: &Path) -> io::Result<String> {
         }
         hasher.update(&buffer[..n]);
     }
-    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
 }
 
 /// Reads at most `max` bytes as (lossy) UTF-8; `true` if the file was longer.
 pub fn read_limited(path: &Path, max: usize) -> io::Result<(String, bool)> {
     let mut bytes = Vec::new();
-    File::open(path)?.take(max as u64 + 1).read_to_end(&mut bytes)?;
+    File::open(path)?
+        .take(max as u64 + 1)
+        .read_to_end(&mut bytes)?;
     let truncated = bytes.len() > max;
     bytes.truncate(max);
     Ok((String::from_utf8_lossy(&bytes).into_owned(), truncated))
@@ -100,7 +113,13 @@ fn version_info(path: &Path) -> Option<spectra_protocol::report::VersionInfo> {
 /// Authenticode exists only on Windows.
 #[cfg(not(windows))]
 fn signature(_path: &Path) -> SignatureInfo {
-    SignatureInfo { status: SignatureStatus::NotChecked, kind: SignatureKind::None, signer: None, issuer: None, signed_at: None }
+    SignatureInfo {
+        status: SignatureStatus::NotChecked,
+        kind: SignatureKind::None,
+        signer: None,
+        issuer: None,
+        signed_at: None,
+    }
 }
 
 #[cfg(not(windows))]
@@ -118,7 +137,11 @@ pub(crate) mod tests {
 
     impl TempDir {
         pub fn new(tag: &str) -> Self {
-            let unique = format!("spectra-{tag}-{}-{:?}", std::process::id(), std::time::SystemTime::now());
+            let unique = format!(
+                "spectra-{tag}-{}-{:?}",
+                std::process::id(),
+                std::time::SystemTime::now()
+            );
             let path = std::env::temp_dir().join(unique.replace([':', ' ', '.'], "_"));
             std::fs::create_dir_all(&path).unwrap();
             Self(path)
@@ -144,7 +167,10 @@ pub(crate) mod tests {
         let file = dir.write("a.dll", b"abc");
         let meta = file_meta(&file);
         assert_eq!(meta.size, Some(3));
-        assert_eq!(meta.sha256.as_deref(), Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+        assert_eq!(
+            meta.sha256.as_deref(),
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        );
         assert!(meta.modified.is_some());
 
         let missing = file_meta(&dir.0.join("nope.dll"));
@@ -157,8 +183,14 @@ pub(crate) mod tests {
         let dir = TempDir::new("read");
         let file = dir.write("x.cfg", b"0123456789");
         assert_eq!(read_limited(&file, 4).unwrap(), ("0123".into(), true));
-        assert_eq!(read_limited(&file, 10).unwrap(), ("0123456789".into(), false));
-        assert!(has_extension(Path::new("C:\\a\\B.DLL"), &EXECUTABLE_EXTENSIONS));
+        assert_eq!(
+            read_limited(&file, 10).unwrap(),
+            ("0123456789".into(), false)
+        );
+        assert!(has_extension(
+            Path::new("C:\\a\\B.DLL"),
+            &EXECUTABLE_EXTENSIONS
+        ));
         assert!(!has_extension(Path::new("a.txt"), &EXECUTABLE_EXTENSIONS));
     }
 }

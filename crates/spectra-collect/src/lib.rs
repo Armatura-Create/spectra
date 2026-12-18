@@ -31,16 +31,29 @@ pub struct Collected<T> {
 
 impl<T> Collected<T> {
     pub fn completed(value: T) -> Self {
-        Self { value, status: CheckStatus::Completed, truncated: false, limitations: Vec::new(), errors: Vec::new() }
+        Self {
+            value,
+            status: CheckStatus::Completed,
+            truncated: false,
+            limitations: Vec::new(),
+            errors: Vec::new(),
+        }
     }
 
     pub fn unavailable(value: T, limitation: &str) -> Self {
-        Self { status: CheckStatus::Unavailable, limitations: vec![limitation.into()], ..Self::completed(value) }
+        Self {
+            status: CheckStatus::Unavailable,
+            limitations: vec![limitation.into()],
+            ..Self::completed(value)
+        }
     }
 
     /// Records a non-fatal problem and downgrades `completed` to `partial`.
     pub fn note(&mut self, code: &str, message: impl Into<String>) {
-        self.errors.push(CheckError { code: code.into(), message: message.into() });
+        self.errors.push(CheckError {
+            code: code.into(),
+            message: message.into(),
+        });
         if self.status == CheckStatus::Completed {
             self.status = CheckStatus::Partial;
         }
@@ -57,10 +70,13 @@ impl<T> Collected<T> {
 /// Unix seconds → RFC 3339 UTC.
 pub fn rfc3339(unix: i64) -> Option<String> {
     let t = time::OffsetDateTime::from_unix_timestamp(unix).ok()?;
-    t.format(&time::format_description::well_known::Rfc3339).ok()
+    t.format(&time::format_description::well_known::Rfc3339)
+        .ok()
 }
 
 /// `SystemTime` → RFC 3339 UTC.
 pub fn rfc3339_system(t: std::time::SystemTime) -> Option<String> {
-    time::OffsetDateTime::from(t).format(&time::format_description::well_known::Rfc3339).ok()
+    time::OffsetDateTime::from(t)
+        .format(&time::format_description::well_known::Rfc3339)
+        .ok()
 }
