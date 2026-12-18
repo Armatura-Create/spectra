@@ -66,7 +66,17 @@
           ]
         },
         {
-          "description": "A code added by a newer protocol MINOR version (forward compatibility).",
+          "description": "400: malformed body or violated schema.",
+          "type": "string",
+          "const": "invalid_request"
+        },
+        {
+          "description": "400: claim consent does not match the session info (PROTOCOL §5).",
+          "type": "string",
+          "const": "consent_mismatch"
+        },
+        {
+          "description": "Client-side catch-all for codes added in a later MINOR version. Never sent by backends.",
           "type": "string",
           "const": "unknown"
         }

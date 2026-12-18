@@ -10,7 +10,7 @@ repository.workspace = true
 base64.workspace = true
 ed25519-dalek.workspace = true
 getrandom.workspace = true
-schemars = "1.2.3"
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -22,4 +22,4 @@ zeroize.workspace = true
 workspace = true
 
 [dev-dependencies]
-jsonschema = "0.66.1"
+jsonschema.workspace = true

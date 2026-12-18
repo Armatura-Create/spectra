@@ -23,7 +23,7 @@
       "backend_rules": true,
       "chat": true
     },
-    "ruleset_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "ruleset_sha256": "1987b8e97f11eeb50729e9ff7607d9352cb4cb8ba6d0e26a5db6069f7e74daba",
     "media_origin": "https://media.cs.example.com",
     "probe_count": 2
   }

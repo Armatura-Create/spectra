@@ -256,7 +256,7 @@
     "rules": {
       "backend_ruleset": {
         "id": "community.example",
-        "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "sha256": "1987b8e97f11eeb50729e9ff7607d9352cb4cb8ba6d0e26a5db6069f7e74daba",
         "version": "2026.12.1"
       },
       "builtin_version": "2026.12.1",
@@ -275,6 +275,6 @@
     "alg": "Ed25519",
     "canonicalization": "JCS-RFC8785",
     "public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
-    "value": "wmrsTzWgXqORI3zcvirJ_E8OmfiLbr9gUckayEXOFvaAVAQoS86m8EXCAFk7g48JKYlMThYlshfM0quzPNjyCw"
+    "value": "sWs-Rry8iOOWPk1s__lcRMnoKuvAP1a7tTpaJ4t0-CFXD28HwuMyozLQ5xaIkRKxHXvwiW9ERobJ5bajs2K7AQ"
   }
 }

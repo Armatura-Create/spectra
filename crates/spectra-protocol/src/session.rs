@@ -10,7 +10,7 @@ use url::Url;
 
 use crate::PROTOCOL_VERSION;
 use crate::common::{Capabilities, ClientInfo, RulesetRef, Stage};
-use crate::rules::Ruleset;
+use crate::rules::{MAX_PROBES, Ruleset};
 use crate::session_source::SessionSource;
 
 /// Well-known discovery path, relative to the session origin.
@@ -260,6 +260,116 @@ pub struct PlayerChatMessage {
     pub text: String,
 }
 
+/// Why the client refuses a session: before consent (inconsistent session info)
+/// or right after claim (the response differs from what the player agreed to).
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ConsentError {
+    #[error("session info is inconsistent: {0}")]
+    InvalidSessionInfo(&'static str),
+    #[error("claim response differs from what the player consented to: {0}")]
+    Mismatch(&'static str),
+    #[error("ruleset rejected: {0}")]
+    Ruleset(String),
+}
+
+impl SessionInfo {
+    /// Checked before the consent screen is shown (the schema is not trusted to be enforced).
+    pub fn validate(&self) -> Result<(), ConsentError> {
+        let bad = |reason| Err(ConsentError::InvalidSessionInfo(reason));
+        let caps = self.capabilities;
+        if !(1..=90).contains(&self.inventory_window_days) {
+            return bad("inventory_window_days must be within 1..=90");
+        }
+        if self.max_duration_s == 0 {
+            return bad("max_duration_s must be positive");
+        }
+        if self.probe_count as usize > MAX_PROBES {
+            return bad("probe_count exceeds the 5000 limit");
+        }
+        if caps.live_media != self.media_origin.is_some() {
+            return bad("media_origin must be present exactly when live_media is used");
+        }
+        if let Some(origin) = &self.media_origin {
+            https_origin(origin).ok_or(ConsentError::InvalidSessionInfo(
+                "media_origin must be a bare https origin",
+            ))?;
+        }
+        if caps.recording && !caps.live_media {
+            return bad("recording requires live_media");
+        }
+        if caps.backend_rules != self.ruleset.is_some() {
+            return bad("ruleset must be present exactly when backend_rules is used");
+        }
+        if self.ruleset.is_none() && self.probe_count != 0 {
+            return bad("probe_count without a ruleset");
+        }
+        Ok(())
+    }
+}
+
+/// Compares the claim response with the session info the player consented to
+/// (DESIGN §8.2 step 4, PROTOCOL §5). On error the client ends the session with
+/// `consent_mismatch` and collects nothing. Returns the parsed ruleset, if any.
+pub fn verify_claim(
+    info: &SessionInfo,
+    api_base: &Url,
+    claim: &ClaimResponse,
+) -> Result<Option<Ruleset>, ConsentError> {
+    let mismatch = |reason| Err(ConsentError::Mismatch(reason));
+
+    if claim.capabilities != info.capabilities {
+        return mismatch("capabilities");
+    }
+    match Url::parse(&claim.control_url) {
+        Ok(url) if url.scheme() == "https" && url.origin() == api_base.origin() => {}
+        _ => return mismatch("control_url is not on the API origin"),
+    }
+    match (&info.media_origin, &claim.media) {
+        (None, None) => {}
+        (Some(origin), Some(media)) => {
+            let expected = https_origin(origin).ok_or(ConsentError::Mismatch("media_origin"))?;
+            for endpoint in [&media.whip_url, &media.whep_url] {
+                match Url::parse(endpoint) {
+                    Ok(url) if url.scheme() == "https" && url.origin() == expected => {}
+                    _ => return mismatch("media endpoints are not on media_origin"),
+                }
+            }
+        }
+        _ => return mismatch("media configuration"),
+    }
+    match (&info.ruleset, &claim.ruleset) {
+        (None, None) => Ok(None),
+        (Some(pinned), Some(received)) => {
+            let (ruleset, sha256) =
+                Ruleset::parse(received).map_err(|e| ConsentError::Ruleset(e.to_string()))?;
+            if sha256 != pinned.sha256 {
+                return mismatch("ruleset hash");
+            }
+            if ruleset.id != pinned.id || ruleset.version != pinned.version {
+                return mismatch("ruleset id or version");
+            }
+            // The player saw only the number of probes; bind it to the content (D25).
+            if ruleset.probes.len() != info.probe_count as usize {
+                return mismatch("number of probes");
+            }
+            Ok(Some(ruleset))
+        }
+        _ => mismatch("ruleset presence"),
+    }
+}
+
+/// Parses a bare `https://host[:port]` origin (no path beyond `/`, query or credentials).
+fn https_origin(origin: &str) -> Option<url::Origin> {
+    let url = Url::parse(origin).ok()?;
+    let bare = url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none();
+    bare.then(|| url.origin())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,6 +418,100 @@ mod tests {
         for (d, expected) in cases {
             assert_eq!(d.validate_for(&src), Err(expected), "{}", d.api_base);
         }
+    }
+
+    fn example<T: serde::de::DeserializeOwned>(name: &str) -> T {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../spec/examples")
+            .join(name);
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    fn consented() -> (SessionInfo, Url, ClaimResponse) {
+        let info: SessionInfo = example("session-info.full.json");
+        let api = Url::parse(&example::<Discovery>("discovery.basic.json").api_base).unwrap();
+        (info, api, example("claim-response.full.json"))
+    }
+
+    #[test]
+    fn published_examples_are_mutually_consistent() {
+        let (info, api, claim) = consented();
+        info.validate().unwrap();
+        let ruleset = verify_claim(&info, &api, &claim).unwrap().unwrap();
+        assert_eq!(ruleset.probes.len(), 2);
+        example::<SessionInfo>("session-info.scan-only.json")
+            .validate()
+            .unwrap();
+    }
+
+    #[test]
+    fn claim_must_match_consent() {
+        let (info, api, claim) = consented();
+        let check = |claim: &ClaimResponse| verify_claim(&info, &api, claim);
+
+        let mut c = claim.clone();
+        c.capabilities.recording = false;
+        assert_eq!(check(&c), Err(ConsentError::Mismatch("capabilities")));
+
+        let mut c = claim.clone();
+        c.control_url = "https://evil.example/events".into();
+        assert!(matches!(check(&c), Err(ConsentError::Mismatch(_))));
+
+        let mut c = claim.clone();
+        c.media.as_mut().unwrap().whip_url = "https://elsewhere.example/whip".into();
+        assert_eq!(
+            check(&c),
+            Err(ConsentError::Mismatch(
+                "media endpoints are not on media_origin"
+            ))
+        );
+
+        // Extra probe: the hash changes, so the pin catches it first.
+        let mut c = claim.clone();
+        let probes = c.ruleset.as_mut().unwrap()["probes"]
+            .as_array_mut()
+            .unwrap();
+        let mut extra = probes[0].clone();
+        extra["id"] = "extra".into();
+        probes.push(extra);
+        assert_eq!(check(&c), Err(ConsentError::Mismatch("ruleset hash")));
+
+        let mut c = claim.clone();
+        c.ruleset = None;
+        assert_eq!(check(&c), Err(ConsentError::Mismatch("ruleset presence")));
+    }
+
+    #[test]
+    fn probe_count_is_bound_to_ruleset_content() {
+        let (mut info, api, claim) = consented();
+        info.probe_count = 1; // backend shows 1 but ships 2, with a correct hash
+        assert_eq!(
+            verify_claim(&info, &api, &claim),
+            Err(ConsentError::Mismatch("number of probes"))
+        );
+    }
+
+    #[test]
+    fn session_info_consistency() {
+        let (info, _, _) = consented();
+        let mut i = info.clone();
+        i.inventory_window_days = 365;
+        assert!(i.validate().is_err());
+        let mut i = info.clone();
+        i.media_origin = Some("https://media.example/path".into());
+        assert!(i.validate().is_err());
+        let mut i = info.clone();
+        i.ruleset = None;
+        assert!(i.validate().is_err());
+        let mut i = info;
+        i.capabilities.live_media = false;
+        i.media_origin = None;
+        assert_eq!(
+            i.validate(),
+            Err(ConsentError::InvalidSessionInfo(
+                "recording requires live_media"
+            ))
+        );
     }
 
     #[test]

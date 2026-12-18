@@ -396,29 +396,13 @@ Collectors ──► FactStore (типизированные факты с id) �
 
 Чёрные списки имён не являются основным механизмом: основные встроенные правила — **мета-индикаторы** (неподписанный драйвер, очистка журналов, пересоздание USN, отключённый Prefetch, посторонние DLL рядом с cs2, `-insecure`, повышение под чужим аккаунтом, несовпадение SteamID…). Сигнатуры конкретных читов (хэши, пути, VID/PID) — это данные правил сообществ.
 
-### 10.2 Формат правила (набросок, финал — `spec/schemas/rules.schema.json`)
+### 10.2 Формат правила
 
-```json
-{
-  "id": "community.example/unsigned-dll-near-cs2",
-  "version": 3,
-  "title": "Неподписанная DLL в каталоге CS2",
-  "category": "game_integrity",
-  "severity": "high",
-  "confidence": "medium",
-  "explanation": "В каталоге бинарников CS2 найден неподписанный исполняемый модуль, не входящий в поставку игры.",
-  "probes": [],
-  "when": {
-    "fact": "cs2.install.files",
-    "all": [
-      { "field": "ext", "in": [".dll"] },
-      { "field": "signature.status", "not_in": ["valid"] }
-    ]
-  }
-}
-```
+Нормативно — `spec/schemas/ruleset.schema.json`, примеры — `spec/examples/ruleset.*.json`, правила разбора и хэширования — `spec/PROTOCOL.md` §8.
 
-Выражения: `all`/`any`/`not`; предикаты `eq`, `in`, `not_in`, `regex` (crate `regex`, без backtracking), `glob`, `range`, `exists`; `finding` — ссылка на другую находку (корреляция). Порядок вычисления — топологический, циклы → правило отклоняется с ошибкой в отчёте. Неизвестное поле/оператор → правило отклоняется целиком (никаких «частично понятых» правил).
+Условие (`when`) — внешне тегированное: `{"all":[…]}`, `{"any":[…]}`, `{"not":{…}}`, `{"match":{"fact":"…","where":[{"field":"…","is":{"<оператор>":…}}]}}`, `{"finding":"<rule-id>"}`. Операторы: `eq`, `in`, `not_in`, `regex` (crate `regex`, без backtracking), `glob`, `range`, `exists`. Пробы задаются на уровне набора (`probes`), не правила. Порядок вычисления — топологический, циклы → правило отклоняется с ошибкой в отчёте. Неизвестное поле/оператор → отклоняется **весь набор** (никаких «частично понятых» правил). Глубина вложенности ≤ 16.
+
+**Открыто до P6:** словарь фактов (`fact`) и путей полей (`field`), а также идентификаторы встроенных правил пока нигде не специфицированы — до P6 сторонним бэкендам доступен только режим «только пробы» (D26).
 
 ### 10.3 Severity и confidence [D23]
 
@@ -446,117 +430,23 @@ Collectors ──► FactStore (типизированные факты с id) �
 
 ## 11. JSON-схема отчёта
 
+Нормативно — `spec/schemas/report.schema.json` и `report-envelope.schema.json` (генерируются из типов `crates/spectra-protocol/src/report.rs`), пример — `spec/examples/report.typical.json`, подписанный тест-вектор — `spec/examples/report-envelope.test-vector.json`. Здесь только устройство.
+
 ### 11.1 Конверт загрузки
+`{"envelope":"spectra.report-envelope/1","report":{…},"signature":{"alg":"Ed25519","canonicalization":"JCS-RFC8785","public_key":"…","value":"…"}}` — подпись по JCS (RFC 8785) объекта `report`, ключом, зарегистрированным при claim. Передаётся с `Content-Encoding: gzip`.
 
-```json
-{
-  "envelope": "spectra.report-envelope/1",
-  "report": { "...": "см. 11.2" },
-  "signature": {
-    "alg": "Ed25519",
-    "canonicalization": "JCS-RFC8785",
-    "public_key": "base64url (тот же, что передан при claim)",
-    "value": "base64url(Ed25519(JCS(report)))"
-  }
-}
-```
-
-Передаётся как `application/json` с `Content-Encoding: gzip`.
-
-### 11.2 Отчёт (основные поля)
-
-```json
-{
-  "schema": "spectra.report/1",
-  "report_id": "uuid v4 — он же Idempotency-Key",
-  "session_id": "из claim",
-  "client": {
-    "version": "0.1.0",
-    "protocol": "1.0",
-    "git_commit": "…",
-    "binary_sha256": "…  (самоотчёт, информационно)"
-  },
-  "rules": {
-    "builtin_version": "2026.12.1",
-    "backend_ruleset": { "id": "…", "version": "…", "sha256": "…" },
-    "rejected": [ { "id": "…", "reason": "unknown_operator" } ]
-  },
-  "timing": { "started_at": "RFC3339", "finished_at": "RFC3339", "duration_ms": 0, "clock_skew_ms": 0 },
-  "environment": {
-    "os": { "product": "Windows 11", "display_version": "24H2", "build": 26100, "ubr": 0, "arch": "x64" },
-    "security": { "secure_boot": true, "hvci": "on|off|unknown", "test_signing": false, "kernel_debug": false, "vuln_driver_blocklist": true },
-    "elevation": { "mode": "same_account|other_account", "process_sid": "…", "interactive_sid": "…" },
-    "displays": { "count": 2, "streamed_index": 0 }
-  },
-  "identity_binding": {
-    "steam": {
-      "active_steamid64": "7656…",
-      "running_app_id": 730,
-      "known_accounts": [ { "steamid64": "…", "most_recent": true, "last_login": "RFC3339" } ]
-    },
-    "challenge": { "issued": true, "displayed_at": "RFC3339" },
-    "limitations": [ "client_self_reported" ]
-  },
-  "checks": [
-    {
-      "id": "history.usn",
-      "stage": "history",
-      "status": "partial",
-      "duration_ms": 0,
-      "coverage": { "from": "RFC3339", "to": "RFC3339", "requested_days": 30 },
-      "truncated": false,
-      "limitations": [ "journal_shorter_than_window" ],
-      "errors": [ { "code": "ERROR_ACCESS_DENIED", "message": "…" } ],
-      "inventory_ref": "inventory.usn"
-    }
-  ],
-  "findings": [
-    {
-      "id": "uuid",
-      "rule_id": "builtin/eventlog-cleared",
-      "rule_version": 1,
-      "source": "builtin|backend",
-      "category": "anti_forensics",
-      "severity": "medium",
-      "confidence": "high",
-      "evidence_class": "indicator",
-      "title": "…",
-      "explanation": "…",
-      "evidence": [ { "ref": "inventory.eventlog[4]", "summary": "Security log cleared at …" } ]
-    }
-  ],
-  "inventory": {
-    "processes": [], "drivers": [], "services": [], "prefetch": [], "bam": [], "amcache": [],
-    "usn": [], "eventlog": [], "cs2": {}, "devices": [], "defender": {}, "probes": []
-  },
-  "limitations": [
-    "no_kernel_visibility", "no_cs2_memory_inspection", "dma_and_external_hardware_not_detectable",
-    "client_can_be_forged_verify_with_live_session"
-  ]
-}
-```
+### 11.2 Разделы отчёта
+`schema`, `report_id` (= Idempotency-Key), `session_id`, `client`, `rules` (версия встроенных, ссылка на набор бэкенда, отклонённые правила), `timing` (включая `clock_skew_ms`), `environment` (`os`, `security`, `elevation`, `displays`), `identity_binding`, `checks[]` (статус, покрытие, ограничения, ошибки), `findings[]` (правило, severity, confidence, класс доказательности, ссылки на факты), `inventory` (`processes`, `drivers`, `prefetch`, `bam`, `amcache`, `usn_journals`, `usn`, `eventlog`, `cs2`, `devices`, `defender`, `probes`), `limitations[]` (всегда включает стандартные 4).
 
 ### 11.3 Инварианты
-- Массивы сортируются детерминированно (по ключу, указанному в схеме) → одинаковый вход = одинаковый JCS.
-- Отсутствующее значение — `null` + причина в `limitations` проверки, а не пропуск поля.
-- «Чисто» = `status: completed` и нет находок; `partial/failed/unavailable` никогда не считаются «чисто».
+- Массивы сортируются детерминированно → одинаковый вход = одинаковый JCS.
+- Отсутствующее значение — `null` + причина в `limitations` проверки.
+- «Чисто» = `status: completed` и нет находок; `partial/failed/unavailable/skipped` никогда не считаются «чисто».
 - Времена — RFC 3339 UTC; размеры — байты; хэши — hex lowercase.
-- **Числа в подписываемых документах (отчёт, набор правил/проб) — только целые в диапазоне ±(2^53−1).** Любое 64-битное значение (QWORD реестра, USN, file ID, размеры > 2^53) передаётся **десятичной строкой**. Дробные числа запрещены. Причина: JCS (RFC 8785) и JavaScript-бэкенды не представляют их точно; клиент откажется подписать отчёт с таким числом.
+- **Числа в подписываемых документах (отчёт, набор правил/проб) — только целые в диапазоне ±(2^53−1).** Любое 64-битное значение (QWORD реестра, USN, journal ID, SteamID64) передаётся **десятичной строкой**. Дробные числа запрещены. Клиент откажется подписать документ с таким числом.
 
 ### 11.4 `FileMeta`
-
-```json
-{
-  "path": "C:\\…", "size": 0, "created": "…", "modified": "…",
-  "sha256": "…|null", "sha256_skipped": "too_large|access_denied|null",
-  "signature": {
-    "status": "valid|unsigned|invalid|untrusted_root|expired|error",
-    "kind": "embedded|catalog|none",
-    "signer": "…", "issuer": "…", "signed_at": "…|null"
-  },
-  "version_info": { "company": "…", "product": "…", "original_filename": "…", "file_version": "…" }
-}
-```
+`path`, `size`, `created`, `modified`, `sha256` (или `sha256_skipped`: `too_large|access_denied|error`), `signature` (`status`: `valid|unsigned|invalid|untrusted_root|expired|not_checked|error`; `kind`: `embedded|catalog|none`; `signer`, `issuer`, `signed_at`), `version_info`.
 
 ## 12. Контракт бэкенда (сводка; нормативная версия — `spec/PROTOCOL.md`, `spec/openapi.yaml`, `spec/schemas/`; при расхождении прав `spec/`)
 

@@ -52,8 +52,9 @@ flowchart LR
 **Цель.** Нормативная спецификация для разработчиков бэкендов и общая библиотека типов.
 
 **Файлы.**
-- `spec/openapi.yaml`, `spec/schemas/{report,rules,events,session}.schema.json`, `spec/PROTOCOL.md`, `spec/LICENSE` (Apache-2.0)
-- `crates/spectra-protocol/src/{lib.rs, session_source.rs, jcs.rs, signing.rs, report.rs, rules.rs, events.rs, errors.rs}`
+- `spec/openapi.yaml`, `spec/schemas/*.schema.json` (12 документов), `spec/PROTOCOL.md`, `spec/LICENSE` (Apache-2.0)
+- `crates/spectra-protocol/src/{lib.rs, common.rs, session_source.rs, session.rs, jcs.rs, signing.rs, report.rs, rules.rs, events.rs, problem.rs, schema.rs}`
+- `spec/examples/*.json`, `spec/test-vectors/*.json` (схемы генерируются из типов, `SPECTRA_BLESS=1`)
 - Корневой `Cargo.toml` (workspace), `LICENSE` (GPL-3.0)
 
 **Функциональность.**

@@ -43,7 +43,8 @@ fn write_value(value: &Value, out: &mut String) -> Result<(), JcsError> {
                 return Err(JcsError::NonInteger);
             }
             let in_range = match (n.as_i64(), n.as_u64()) {
-                (Some(i), _) => i.abs() <= MAX_SAFE_INTEGER,
+                // Not `i.abs()`: it overflows on `i64::MIN`.
+                (Some(i), _) => (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&i),
                 (None, Some(u)) => u <= MAX_SAFE_INTEGER as u64,
                 (None, None) => false,
             };
@@ -145,6 +146,10 @@ mod tests {
         ));
         assert!(matches!(
             canonicalize(&json!(u64::MAX)),
+            Err(JcsError::IntegerOutOfRange)
+        ));
+        assert!(matches!(
+            canonicalize(&json!(i64::MIN)),
             Err(JcsError::IntegerOutOfRange)
         ));
         assert!(matches!(

@@ -293,7 +293,7 @@
           ]
         },
         {
-          "description": "A reason added in a later MINOR version.",
+          "description": "Client-side catch-all for reasons added in a later MINOR version. Never sent by backends.",
           "type": "string",
           "const": "other"
         }

@@ -128,7 +128,7 @@ pub enum SessionEndedReason {
     Expired,
     PlayerStopped,
     ConnectionLost,
-    /// A reason added in a later MINOR version.
+    /// Client-side catch-all for reasons added in a later MINOR version. Never sent by backends.
     #[serde(other)]
     Other,
 }

@@ -74,6 +74,7 @@ It contains everything the player agrees to: community, admin, `capabilities`, `
 - The request is signed (§6) with the private key matching `client_public_key`. Verify it with that key: this is proof of possession.
 - `consent` repeats what the player saw. You MUST reject the claim (400) if `capabilities`, `ruleset_sha256`, `media_origin` or `probe_count` differ from your session info.
 - The code is **single use**: claim it atomically. A repeated claim returns 409 `session_consumed`.
+- `probe_count` MUST equal the number of probes in the ruleset you return. The player consents to that number, and the client checks it against the pinned ruleset.
 - The response is [`claim-response`](schemas/claim-response.schema.json): `session_token`, `server_time`, `control_url`, `media` (if `live_media`), the full `ruleset`, and `challenge` (if `identity_challenge`). The client aborts with `end{reason:"consent_mismatch"}` if anything differs from session info, including the ruleset hash (§8).
 
 ## 6. Request signatures
@@ -113,6 +114,7 @@ payload = METHOD "\n" PATH_AND_QUERY "\n" TIMESTAMP "\n" NONCE "\n" hex(SHA-256(
 - **Probes** check exact paths only. There are no wildcards and no directory listing, `..` is not allowed, and there are at most 5000 probes with a 120 s budget. File paths are `X:\…` or start with `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, `%PROGRAMDATA%`, `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%`, `%STEAM%` or `%CS2%`, all expanded for the **player's** profile. Registry paths start with `HKLM\`, `HKCU\` (the player's hive) or `HKU\`. Results land in `report.inventory.probes`, and the player sees every probe in "what was sent".
 - **Probes-only mode.** You MAY send probes without rules and match the results on your side. This keeps your detection logic off players' machines. Probe paths still reach the client.
 - Numbers are safe integers. Regular expressions use Rust `regex` syntax (linear time, no look-around or backreferences).
+- **Not yet specified:** the vocabulary of fact collections (`match.fact`), field paths (`where[].field`) and built-in rule ids (`finding`). It will be published with the rule engine (client phase P6). Until then the examples only illustrate the syntax, and **probes-only mode is the only mode you can rely on**.
 
 ## 9. Control channel (SSE)
 
@@ -146,6 +148,8 @@ The client ignores unknown event names and reconnects with `Last-Event-ID`.
 
 | code | status | Client behaviour |
 |---|---|---|
+| `invalid_request` | 400 | Bug report: the request violated the schema |
+| `consent_mismatch` | 400 | The claim's consent differs from your session info |
 | `session_not_found` | 404 | Explains and exits |
 | `session_expired` | 410 | Explains and exits |
 | `session_consumed` | 409 | Explains and exits |

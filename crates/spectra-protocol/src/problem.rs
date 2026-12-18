@@ -8,6 +8,10 @@ pub const CONTENT_TYPE: &str = "application/problem+json";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProblemCode {
+    /// 400: malformed body or violated schema.
+    InvalidRequest,
+    /// 400: claim consent does not match the session info (PROTOCOL §5).
+    ConsentMismatch,
     SessionNotFound,
     SessionExpired,
     SessionConsumed,
@@ -18,7 +22,7 @@ pub enum ProblemCode {
     ReportConflict,
     ReportTooLarge,
     CapabilityUnavailable,
-    /// A code added by a newer protocol MINOR version (forward compatibility).
+    /// Client-side catch-all for codes added in a later MINOR version. Never sent by backends.
     #[serde(other)]
     Unknown,
 }
