@@ -10,8 +10,6 @@ use spectra_protocol::signing::{
     RequestSignature, verify_request,
 };
 
-use crate::state::now_unix;
-
 /// Nonces are remembered for at least twice the accepted clock skew.
 const NONCE_RETENTION_SECS: i64 = 2 * MAX_CLOCK_SKEW_SECS;
 
@@ -92,6 +90,7 @@ pub fn verify_signed(
     body: &[u8],
     key: &PublicKey,
     nonces: &mut HashMap<String, i64>,
+    now: i64,
 ) -> ApiResult<()> {
     let text = |name: &str| {
         headers
@@ -119,7 +118,6 @@ pub fn verify_signed(
     verify_request(key, method, path_and_query, &signature, body)
         .map_err(|e| bad_signature(&e.to_string()))?;
 
-    let now = now_unix();
     if (now - timestamp).abs() > MAX_CLOCK_SKEW_SECS {
         return Err(bad_signature(
             "timestamp outside the ±60 s window; use server_time",

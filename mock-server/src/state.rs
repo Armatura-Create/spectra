@@ -57,6 +57,8 @@ pub struct Session {
     pub chat_ids: HashSet<String>,
     pub events: Vec<(u64, ControlEvent)>,
     pub events_tx: broadcast::Sender<(u64, ControlEvent)>,
+    /// Copied from the config: the session's clock.
+    pub clock_offset: i64,
 }
 
 pub struct Claimed {
@@ -108,6 +110,11 @@ impl AppState {
         }
     }
 
+    /// This server's notion of "now" (wall clock + `clock_offset_secs`).
+    pub fn now(&self) -> i64 {
+        now_unix() + self.config.clock_offset_secs
+    }
+
     pub fn lock(&self) -> MutexGuard<'_, Store> {
         // A panic while holding the lock only happens in a buggy handler; keep serving.
         self.store
@@ -146,7 +153,7 @@ impl AppState {
                 .is_none_or(|j| ruleset_sha256(j).is_ok())
         );
 
-        let now = now_unix();
+        let now = self.now();
         let code_expires_unix = now + i64::from(spec.code_ttl_s.unwrap_or(600));
         let info = SessionInfo {
             community: Community {
@@ -198,6 +205,7 @@ impl AppState {
                 chat_ids: HashSet::new(),
                 events: Vec::new(),
                 events_tx,
+                clock_offset: self.config.clock_offset_secs,
             },
         );
         Ok(created)
@@ -235,7 +243,7 @@ impl Session {
             .claimed
             .as_ref()
             .map_or(self.code_expires_unix, |c| c.expires_unix);
-        now_unix() >= deadline
+        now_unix() + self.clock_offset >= deadline
     }
 
     /// Appends to the replay log and broadcasts to connected SSE streams.

@@ -254,8 +254,13 @@ impl ActiveSession {
             let interval = session.client.config.heartbeat_interval;
             while !session.is_past_deadline() {
                 let state = latest.borrow_and_update().clone();
-                // Failures are tolerated: the next beat repeats the state.
-                let _ = session.post_state(&state).await;
+                // Transient failures are tolerated (the next beat repeats the state);
+                // a permanent one (session ended or expired: 410) stops the heartbeat.
+                if let Err(error) = session.post_state(&state).await {
+                    if !error.is_retryable() {
+                        break;
+                    }
+                }
                 tokio::select! {
                     changed = latest.changed() => if changed.is_err() { break },
                     () = tokio::time::sleep(interval) => {}

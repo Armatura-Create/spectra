@@ -110,7 +110,8 @@ paths:
       summary: Consume the one-time code and register the client's public key.
       description: |
         Signed with the key in the body (proof of possession, PROTOCOL.md §5).
-        Single use: a second claim of the same code returns 409 `session_consumed`.
+        Single use: a repeated claim with the same client_public_key returns the
+        original response (lost-response retry); any other key gets 409 `session_consumed`.
       parameters:
         - $ref: "#/components/parameters/Protocol"
         - $ref: "#/components/parameters/Code"

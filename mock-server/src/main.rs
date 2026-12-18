@@ -42,6 +42,15 @@ struct Args {
     /// WHIP/WHEP server origin (e.g. a local MediaMTX), enables --live-media.
     #[arg(long)]
     media_origin: Option<String>,
+    /// Run the server clock this many seconds ahead (negative: behind).
+    #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
+    clock_offset: i64,
+    /// Answer every contract request with 307 to this URL.
+    #[arg(long)]
+    redirect_to: Option<String>,
+    /// Add an unannounced probe to claim responses (dishonest backend).
+    #[arg(long)]
+    tamper_claim: bool,
     #[arg(long)]
     live_media: bool,
     #[arg(long)]
@@ -67,6 +76,9 @@ async fn main() -> Result<(), BoxError> {
         lookups_per_minute: args.lookups_per_minute,
         ping_interval: Duration::from_secs(15),
         media_origin: args.media_origin,
+        clock_offset_secs: args.clock_offset,
+        redirect_to: args.redirect_to,
+        tamper_claim: args.tamper_claim,
     };
     let running = mock_server::start(config).await?;
     let session = running.create_session(SessionSpec {

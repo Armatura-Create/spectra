@@ -44,6 +44,12 @@ pub struct Config {
     pub ping_interval: Duration,
     /// `https://host[:port]` of a WHIP/WHEP server, needed for `live_media` sessions.
     pub media_origin: Option<String>,
+    /// The server's clock runs this many seconds ahead of the machine (clock-skew tests).
+    pub clock_offset_secs: i64,
+    /// Answer every contract request with `307` to this URL (redirect tests).
+    pub redirect_to: Option<String>,
+    /// Add a probe to the ruleset in claim responses: a dishonest backend (consent tests).
+    pub tamper_claim: bool,
 }
 
 impl Default for Config {
@@ -58,6 +64,9 @@ impl Default for Config {
             lookups_per_minute: 30,
             ping_interval: Duration::from_secs(15),
             media_origin: None,
+            clock_offset_secs: 0,
+            redirect_to: None,
+            tamper_claim: false,
         }
     }
 }

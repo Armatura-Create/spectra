@@ -84,6 +84,7 @@
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo clippy --workspace -- -D warnings          # shipping config: без dev-ca
 cargo test --workspace --all-features
 cargo xwin check --workspace --all-targets --all-features --target x86_64-pc-windows-msvc
 ```
@@ -98,6 +99,8 @@ cargo xwin check --workspace --all-targets --all-features --target x86_64-pc-win
 - TLS: rustls + aws-lc-rs везде (D34), ring в дереве быть не должно (`cargo tree | grep ' ring v'` пусто).
 - **P3 — готово (ждёт ревью владельца).** `crates/spectra-core` (GPL-3.0): `ApiClient` (подписи, смещение по `server_time`, problem+json, dev-CA только с feature `dev-ca`), `retry` (backoff+jitter до дедлайна, ошибки TLS-сертификата не ретраятся), `session` (resolve → claim с проверкой согласия → `ActiveSession`: heartbeat, SSE с переподключением и `Last-Event-ID`, идемпотентная загрузка отчёта, чат, end), `sse` (парсер), `scan` (проверки на blocking-потоках с таймаутом и перехватом паник, бюджет времени), `report` (сборка, подпись, gzip). E2E против mock: 7 сценариев; `examples/headless.rs` — весь поток в консоли (`--i-am-testing`).
 - Профиль release не должен ставить `panic = "abort"`: перехват паник проверок держится на unwind.
+- Для P7: tokio при завершении ждёт запущенные `spawn_blocking`, поэтому зависший сборщик может не дать приложению выйти. Рантайм приложения нужно гасить через `shutdown_timeout`.
+- Клиент не следует HTTP-редиректам, ограничивает ответы 4 МиБ, подписывает по монотонно отсчитанному `server_time` и не ретраит отказ TLS-сертификата. Всё это покрыто E2E-тестами, не ослаблять.
 - **Следующая фаза — P4 (сбор I, Windows).** Код пишется и проверяется `cargo xwin check` на Mac, запускается только на Windows. P0 (спайк) — только на Windows.
 - На Windows ещё ничего не запускалось. Спайк P0 не начат (нужна Windows-машина).
 

@@ -1,8 +1,8 @@
 //! HTTPS client for the backend contract: protocol header, server-clock offset,
 //! request signatures and problem decoding (DESIGN §12, PROTOCOL §4–§6).
 
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use reqwest::{Method, Response, header};
 use serde::de::DeserializeOwned;
@@ -44,11 +44,23 @@ impl Default for ClientConfig {
     }
 }
 
+/// Largest response body accepted from the (untrusted) backend (AGENTS.md §4.9).
+pub const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
 pub struct ApiClient {
     http: reqwest::Client,
-    /// `server_time − local clock`, seconds (DESIGN §12.4).
-    offset_secs: AtomicI64,
+    clock: Mutex<Option<ClockAnchor>>,
     pub(crate) config: ClientConfig,
+}
+
+/// Server time anchored to a monotonic instant: a wall-clock change on the
+/// player's PC mid-session cannot break signatures (DESIGN §12.4).
+#[derive(Clone, Copy)]
+struct ClockAnchor {
+    server_time: i64,
+    at: Instant,
+    /// `server_time − local wall clock` when observed; reported, not used for signing.
+    offset_secs: i64,
 }
 
 impl ApiClient {
@@ -60,7 +72,9 @@ impl ApiClient {
         let mut builder = reqwest::Client::builder()
             .user_agent(format!("SPECTRA/{}", config.client_version))
             .connect_timeout(Duration::from_secs(15))
-            .https_only(true);
+            .https_only(true)
+            // Never leave the origin the player consented to: no 3xx following.
+            .redirect(reqwest::redirect::Policy::none());
         #[cfg(feature = "dev-ca")]
         if let Some(pem) = &config.dev_ca_pem {
             let ca = reqwest::Certificate::from_pem(pem.as_bytes())
@@ -70,23 +84,44 @@ impl ApiClient {
         let http = builder.build().map_err(|e| CoreError::Tls(e.to_string()))?;
         Ok(Self {
             http,
-            offset_secs: AtomicI64::new(0),
+            clock: Mutex::new(None),
             config,
         })
     }
 
-    /// Backend clock estimate, used for signatures.
+    fn anchor(&self) -> Option<ClockAnchor> {
+        *self
+            .clock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Backend clock estimate, used for signatures: the last `server_time` plus the
+    /// monotonic time elapsed since; the local wall clock before the first one.
     pub fn server_now(&self) -> i64 {
-        local_unix_now() + self.offset_secs.load(Ordering::Relaxed)
+        match self.anchor() {
+            Some(a) => a
+                .server_time
+                .saturating_add(i64::try_from(a.at.elapsed().as_secs()).unwrap_or(0)),
+            None => local_unix_now(),
+        }
     }
 
     pub fn observe_server_time(&self, server_time: i64) {
-        self.offset_secs
-            .store(server_time - local_unix_now(), Ordering::Relaxed);
+        let anchor = ClockAnchor {
+            server_time,
+            at: Instant::now(),
+            offset_secs: server_time - local_unix_now(),
+        };
+        *self
+            .clock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(anchor);
     }
 
+    /// `server_time − local wall clock`, for the report (`timing.clock_skew_ms`).
     pub fn clock_offset_secs(&self) -> i64 {
-        self.offset_secs.load(Ordering::Relaxed)
+        self.anchor().map_or(0, |a| a.offset_secs)
     }
 
     /// Unsigned GET (discovery, session info).
@@ -170,7 +205,22 @@ async fn check(response: Response) -> Result<Response, CoreError> {
     })
 }
 
-pub(crate) async fn decode<T: DeserializeOwned>(response: Response) -> Result<T, CoreError> {
-    let bytes = response.bytes().await?;
-    serde_json::from_slice(&bytes).map_err(|e| CoreError::Decode(e.to_string()))
+/// Reads a JSON body of at most [`MAX_RESPONSE_BYTES`].
+pub(crate) async fn decode<T: DeserializeOwned>(mut response: Response) -> Result<T, CoreError> {
+    let too_large =
+        || CoreError::Decode(format!("response larger than {MAX_RESPONSE_BYTES} bytes"));
+    if response
+        .content_length()
+        .is_some_and(|n| n > MAX_RESPONSE_BYTES as u64)
+    {
+        return Err(too_large());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body).map_err(|e| CoreError::Decode(e.to_string()))
 }

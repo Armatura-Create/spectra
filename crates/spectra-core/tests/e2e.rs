@@ -319,3 +319,183 @@ async fn untrusted_certificate_is_rejected() {
         started.elapsed()
     );
 }
+
+fn client_with(server: &Running, tweak: impl FnOnce(&mut ClientConfig)) -> Arc<ApiClient> {
+    let mut config = ClientConfig {
+        retry: RetryPolicy {
+            initial: Duration::from_millis(20),
+            max: Duration::from_millis(200),
+        },
+        heartbeat_interval: Duration::from_millis(100),
+        dev_ca_pem: Some(server.ca_pem.clone()),
+        ..ClientConfig::default()
+    };
+    tweak(&mut config);
+    Arc::new(ApiClient::new(config).unwrap())
+}
+
+#[tokio::test]
+async fn signs_with_the_backend_clock_when_clocks_disagree() {
+    for skew in [3600, -3600] {
+        let server = server(Config {
+            clock_offset_secs: skew,
+            ..Config::default()
+        })
+        .await;
+        let api = client(&server);
+        let (code, session) = start_session(&server, &api, Capabilities::default()).await;
+        assert!(
+            (session.clock_offset_secs() - skew).abs() <= 2,
+            "offset {}",
+            session.clock_offset_secs()
+        );
+        let report = report_for(&session).await;
+        session.upload_report(&report).await.unwrap();
+        assert_eq!(server.report_id(&code), Some(report.report_id));
+    }
+}
+
+#[tokio::test]
+async fn redirects_are_not_followed() {
+    let server = server(Config {
+        redirect_to: Some("https://elsewhere.invalid/".into()),
+        ..Config::default()
+    })
+    .await;
+    let api = client(&server);
+    let created = server.create_session(SessionSpec::default()).unwrap();
+    let started = std::time::Instant::now();
+    let error = resolve(
+        &api,
+        SessionSource::from_file_name(&created.file_name).unwrap(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(error, CoreError::Status { status: 307, .. }),
+        "{error}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "3xx must not be retried"
+    );
+}
+
+#[tokio::test]
+async fn dishonest_claim_is_refused_and_the_session_ended() {
+    let server = server(Config {
+        tamper_claim: true,
+        ..Config::default()
+    })
+    .await;
+    let api = client(&server);
+    let created = server
+        .create_session(SessionSpec {
+            capabilities: ALL,
+            ..Default::default()
+        })
+        .unwrap();
+    let resolved = resolve(
+        &api,
+        SessionSource::from_file_name(&created.file_name).unwrap(),
+    )
+    .await
+    .unwrap();
+    let consent = consent_for(&resolved.info, vec![ConsentItem::SystemScan]);
+    let error = claim(api.clone(), resolved, consent, client_info())
+        .await
+        .err()
+        .unwrap();
+    assert!(matches!(error, CoreError::Consent(_)), "{error}");
+    assert_eq!(
+        server.ended(&created.code).as_deref(),
+        Some("ConsentMismatch")
+    );
+}
+
+#[tokio::test]
+async fn consumed_code_is_reported() {
+    let server = server(Config::default()).await;
+    let api = client(&server);
+    let created = server.create_session(SessionSpec::default()).unwrap();
+    let source = SessionSource::from_file_name(&created.file_name).unwrap();
+    let resolved = resolve(&api, source.clone()).await.unwrap();
+    let consent = consent_for(&resolved.info, vec![ConsentItem::SystemScan]);
+    claim(api.clone(), resolved, consent, client_info())
+        .await
+        .unwrap();
+    let error = resolve(&client(&server), source).await.unwrap_err();
+    assert_eq!(error.problem_code(), Some(ProblemCode::SessionConsumed));
+}
+
+#[tokio::test]
+async fn second_different_report_conflicts() {
+    let server = server(Config::default()).await;
+    let api = client(&server);
+    let (_, session) = start_session(&server, &api, Capabilities::default()).await;
+    session
+        .upload_report(&report_for(&session).await)
+        .await
+        .unwrap();
+    let error = session
+        .upload_report(&report_for(&session).await)
+        .await
+        .unwrap_err();
+    assert_eq!(error.problem_code(), Some(ProblemCode::ReportConflict));
+}
+
+#[tokio::test]
+async fn control_channel_reconnects_without_duplicates() {
+    // Pings rarer than the idle timeout: the client keeps reconnecting with Last-Event-ID.
+    let server = server(Config {
+        ping_interval: Duration::from_secs(30),
+        ..Config::default()
+    })
+    .await;
+    let api = client_with(&server, |c| {
+        c.events_idle_timeout = Duration::from_millis(150)
+    });
+    let (code, session) = start_session(&server, &api, Capabilities::default()).await;
+    let (mut events, _task) = session.spawn_events();
+    let joined = |name: &str| {
+        ControlEvent::AdminJoined(AdminJoined {
+            display_name: name.into(),
+            avatar_url: None,
+        })
+    };
+
+    server.push_event(&code, joined("one"));
+    tokio::time::sleep(Duration::from_millis(700)).await; // several idle reconnects
+    server.push_event(&code, joined("two"));
+    tokio::time::sleep(Duration::from_millis(700)).await;
+
+    let mut names = Vec::new();
+    while let Ok(Some(event)) =
+        tokio::time::timeout(Duration::from_millis(100), events.recv()).await
+    {
+        if let ControlEvent::AdminJoined(a) = event {
+            names.push(a.display_name);
+        }
+    }
+    assert_eq!(names, ["one", "two"]);
+}
+
+#[tokio::test]
+async fn heartbeat_stops_once_the_session_is_over() {
+    let server = server(Config::default()).await;
+    let api = client(&server);
+    let (_, session) = start_session(&server, &api, Capabilities::default()).await;
+    let (_tx, rx) = watch::channel(StateUpdate {
+        stage: Stage::Preparation,
+        stage_status: StageStatus::Running,
+        percent: 0,
+        displays: None,
+        media: None,
+    });
+    session.end(EndReason::PlayerStopped, None).await.unwrap();
+    let heartbeat = session.spawn_heartbeat(rx);
+    tokio::time::timeout(Duration::from_secs(2), heartbeat)
+        .await
+        .unwrap()
+        .unwrap();
+}

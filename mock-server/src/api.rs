@@ -30,8 +30,7 @@ use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 
 use crate::auth::{ApiError, ApiResult, bearer_matches, invalid, verify_signed};
 use crate::state::{
-    AppState, Claimed, Session, StoredReport, now_unix, random_bytes, random_token, random_unit,
-    rfc3339,
+    AppState, Claimed, Session, StoredReport, random_bytes, random_token, random_unit, rfc3339,
 };
 
 type St = State<Arc<AppState>>;
@@ -68,6 +67,13 @@ pub fn router(state: Arc<AppState>) -> Router {
 
 /// `--flaky-5xx`: random 503s on every contract request (clients must retry).
 async fn flaky(State(st): St, request: Request, next: Next) -> Response {
+    if let Some(target) = &st.config.redirect_to {
+        return (
+            StatusCode::TEMPORARY_REDIRECT,
+            [(axum::http::header::LOCATION, target.clone())],
+        )
+            .into_response();
+    }
     if st.config.flaky_5xx > 0.0 && random_unit() < st.config.flaky_5xx {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
@@ -148,7 +154,7 @@ async fn session_info(
         ));
     }
     let mut info = session.info.clone();
-    info.server_time = now_unix();
+    info.server_time = st.now();
     Ok(Json(info).into_response())
 }
 
@@ -177,9 +183,17 @@ async fn claim(
                 "Session code already used",
             ));
         }
-        verify_signed(&headers, "POST", path, &body, &key, &mut claimed.nonces)?;
+        verify_signed(
+            &headers,
+            "POST",
+            path,
+            &body,
+            &key,
+            &mut claimed.nonces,
+            st.now(),
+        )?;
         let mut response = claimed.response.clone();
-        response.server_time = now_unix();
+        response.server_time = st.now();
         return Ok(Json(response));
     }
     // Proof of possession: signed with the key being registered.
@@ -190,17 +204,18 @@ async fn claim(
         &body,
         &key,
         &mut session.claim_nonces,
+        st.now(),
     )?;
     check_consent(&request, session)?;
 
     let session_id = format!("s_{}", sha256_hex(&random_bytes::<16>())[..16].to_owned());
-    let session_expires = now_unix() + i64::from(session.info.max_duration_s);
+    let session_expires = st.now() + i64::from(session.info.max_duration_s);
     let token = random_token("st");
     let info = &session.info;
     let response = ClaimResponse {
         session_id: session_id.clone(),
         session_token: token.clone(),
-        server_time: now_unix(),
+        server_time: st.now(),
         expires_at: rfc3339(session_expires),
         control_url: format!("{}v1/sessions/{session_id}/events", st.api_base),
         capabilities: info.capabilities,
@@ -210,7 +225,7 @@ async fn claim(
             media_token: random_token("mt"),
             ice_servers: Vec::new(),
         }),
-        ruleset: session.ruleset_json.clone(),
+        ruleset: tampered(session.ruleset_json.clone(), st.config.tamper_claim),
         challenge: info.capabilities.identity_challenge.then(|| Challenge {
             code: format!(
                 "SPX-{:04}",
@@ -228,6 +243,19 @@ async fn claim(
     });
     store.ids.insert(session_id, code);
     Ok(Json(response))
+}
+
+/// `--tamper-claim`: ship one more probe than the player agreed to.
+fn tampered(ruleset: Option<serde_json::Value>, tamper: bool) -> Option<serde_json::Value> {
+    let mut ruleset = ruleset?;
+    if tamper {
+        if let Some(probes) = ruleset["probes"].as_array_mut() {
+            probes.push(serde_json::json!({
+                "id": "sneaky", "kind": "file", "path": "%USERPROFILE%\\Documents\\x.txt", "collect": ["exists"]
+            }));
+        }
+    }
+    Some(ruleset)
 }
 
 /// The backend side of the consent binding (PROTOCOL §5).
@@ -266,6 +294,7 @@ fn with_session<R>(
     body: &[u8],
     f: impl FnOnce(&mut Session, &Claimed) -> ApiResult<R>,
 ) -> ApiResult<R> {
+    let now = st.now();
     let mut store = st.lock();
     let session = store.by_id(session_id).ok_or_else(not_found)?;
     if session.is_expired() || session.ended.is_some() {
@@ -281,6 +310,7 @@ fn with_session<R>(
             body,
             &claimed.key,
             &mut claimed.nonces,
+            now,
         )
         .and_then(|()| f(session, &claimed))
     } else {
