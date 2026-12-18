@@ -79,6 +79,46 @@ impl Running {
         self.state.create_session(spec)
     }
 
+    /// Sends a control event to a session (same as `POST /mock/sessions/{code}/events`).
+    pub fn push_event(
+        &self,
+        code: &str,
+        event: spectra_protocol::events::ControlEvent,
+    ) -> Option<u64> {
+        self.state
+            .lock()
+            .sessions
+            .get_mut(code)
+            .map(|s| s.push_event(event))
+    }
+
+    /// Last progress update received for a session.
+    pub fn last_state(&self, code: &str) -> Option<spectra_protocol::session::StateUpdate> {
+        self.state
+            .lock()
+            .sessions
+            .get(code)
+            .and_then(|s| s.last_state.clone())
+    }
+
+    /// Id of the stored report, if any.
+    pub fn report_id(&self, code: &str) -> Option<String> {
+        self.state
+            .lock()
+            .sessions
+            .get(code)
+            .and_then(|s| s.report.as_ref().map(|r| r.report_id.clone()))
+    }
+
+    /// How the session was ended, if it was.
+    pub fn ended(&self, code: &str) -> Option<String> {
+        self.state
+            .lock()
+            .sessions
+            .get(code)
+            .and_then(|s| s.ended.clone())
+    }
+
     pub fn shutdown(&self) {
         self.handle.shutdown();
     }

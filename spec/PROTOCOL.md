@@ -74,7 +74,7 @@ It contains everything the player agrees to. Its `expires_at` is the **claim dea
 
 - The request is signed (§6) with the private key matching `client_public_key`. Verify it with that key: this is proof of possession.
 - `consent` repeats what the player saw. You MUST reject the claim (400) if `capabilities`, `ruleset_sha256`, `media_origin` or `probe_count` differ from your session info.
-- The code is **single use**: claim it atomically. A repeated claim returns 409 `session_consumed`.
+- The code is **single use**: claim it atomically. A repeated claim **with the same `client_public_key`** (a client retrying after a lost response, with a fresh signature) MUST return the original response. A claim with any other key returns 409 `session_consumed`.
 - `probe_count` MUST equal the number of probes in the ruleset you return. The player consents to that number, and the client checks it against the pinned ruleset.
 - The response is [`claim-response`](schemas/claim-response.schema.json). Its `expires_at` is claim time + `max_duration_s`. It contains `session_token`, `server_time`, `control_url`, `media` (if `live_media`), the full `ruleset`, and `challenge` (if `identity_challenge`). The client aborts with `end{reason:"consent_mismatch"}` if anything differs from session info, including the ruleset hash (§8).
 

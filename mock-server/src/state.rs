@@ -13,7 +13,7 @@ use serde_json::Value;
 use spectra_protocol::common::{Capabilities, RulesetRef};
 use spectra_protocol::events::ControlEvent;
 use spectra_protocol::rules::{Ruleset, ruleset_sha256};
-use spectra_protocol::session::{AdminInfo, Community, SessionInfo, StateUpdate};
+use spectra_protocol::session::{AdminInfo, ClaimResponse, Community, SessionInfo, StateUpdate};
 use spectra_protocol::signing::PublicKey;
 use tokio::sync::broadcast;
 
@@ -66,6 +66,8 @@ pub struct Claimed {
     pub token: String,
     pub key: PublicKey,
     pub nonces: HashMap<String, i64>,
+    /// Returned again to a repeated claim with the same key.
+    pub response: ClaimResponse,
 }
 
 pub struct StoredReport {

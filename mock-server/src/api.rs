@@ -169,11 +169,18 @@ async fn claim(
     if session.is_expired() {
         return Err(expired());
     }
-    if session.claimed.is_some() {
-        return Err(ApiError::new(
-            ProblemCode::SessionConsumed,
-            "Session code already used",
-        ));
+    if let Some(claimed) = session.claimed.as_mut() {
+        // Idempotent for the same key: the client may retry after losing the response.
+        if claimed.key != key {
+            return Err(ApiError::new(
+                ProblemCode::SessionConsumed,
+                "Session code already used",
+            ));
+        }
+        verify_signed(&headers, "POST", path, &body, &key, &mut claimed.nonces)?;
+        let mut response = claimed.response.clone();
+        response.server_time = now_unix();
+        return Ok(Json(response));
     }
     // Proof of possession: signed with the key being registered.
     verify_signed(
@@ -217,6 +224,7 @@ async fn claim(
         token,
         key,
         nonces: std::mem::take(&mut session.claim_nonces),
+        response: response.clone(),
     });
     store.ids.insert(session_id, code);
     Ok(Json(response))

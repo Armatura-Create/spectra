@@ -381,9 +381,16 @@ async fn session_consumed() {
     let p = Player::new(&h, SCAN_ONLY).await;
     let info: SessionInfo = p.info().await.json().await.unwrap();
     let request = p.claim_request(&info);
-    assert_eq!(p.send_claim(&request).await.status(), StatusCode::OK);
+    let first: ClaimResponse = p.send_claim(&request).await.json().await.unwrap();
+    // The same key retrying after a lost response gets the original response.
+    let again: ClaimResponse = p.send_claim(&request).await.json().await.unwrap();
+    assert_eq!(again.session_token, first.session_token);
+    // Any other key: consumed.
+    let mut other = Player::new(&h, SCAN_ONLY).await;
+    other.code = p.code.clone();
+    let foreign = other.claim_request(&info);
     assert_problem(
-        p.send_claim(&request).await,
+        other.send_claim(&foreign).await,
         StatusCode::CONFLICT,
         "session_consumed",
     )
