@@ -1,0 +1,6 @@
+{
+  "event": "identity_result",
+  "data": {
+    "status": "confirmed"
+  }
+}

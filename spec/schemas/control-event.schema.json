@@ -1,0 +1,316 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ControlEvent",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/AdminJoined"
+        },
+        "event": {
+          "type": "string",
+          "const": "admin_joined"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Empty"
+        },
+        "event": {
+          "type": "string",
+          "const": "admin_left"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/MonitorSwitch"
+        },
+        "event": {
+          "type": "string",
+          "const": "request_monitor_switch"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Empty"
+        },
+        "event": {
+          "type": "string",
+          "const": "recording_started"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Empty"
+        },
+        "event": {
+          "type": "string",
+          "const": "recording_stopped"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/ChallengeIssued"
+        },
+        "event": {
+          "type": "string",
+          "const": "challenge_issued"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/IdentityResult"
+        },
+        "event": {
+          "type": "string",
+          "const": "identity_result"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/AdminChatMessage"
+        },
+        "event": {
+          "type": "string",
+          "const": "chat_message"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/SessionExpiring"
+        },
+        "event": {
+          "type": "string",
+          "const": "session_expiring"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/SessionEnded"
+        },
+        "event": {
+          "type": "string",
+          "const": "session_ended"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Empty"
+        },
+        "event": {
+          "type": "string",
+          "const": "ping"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ]
+    }
+  ],
+  "$defs": {
+    "AdminChatMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sent_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "text": {
+          "description": "Untrusted text, shown as plain text only.",
+          "type": "string",
+          "maxLength": 1000,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "sent_at"
+      ]
+    },
+    "AdminJoined": {
+      "type": "object",
+      "properties": {
+        "avatar_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "description": "Untrusted text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "display_name"
+      ]
+    },
+    "ChallengeIssued": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ]
+    },
+    "Empty": {
+      "description": "Payload of events that carry no data. Accepts (and ignores) any fields.",
+      "type": "object"
+    },
+    "IdentityResult": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/IdentityStatus"
+        }
+      },
+      "required": [
+        "status"
+      ]
+    },
+    "IdentityStatus": {
+      "type": "string",
+      "enum": [
+        "confirmed",
+        "mismatch",
+        "unavailable"
+      ]
+    },
+    "MonitorSwitch": {
+      "type": "object",
+      "properties": {
+        "target_index": {
+          "description": "Monitor the admin asks for, if known; otherwise the player picks.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      }
+    },
+    "SessionEnded": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/SessionEndedReason"
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "SessionEndedReason": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "admin",
+            "expired",
+            "player_stopped",
+            "connection_lost"
+          ]
+        },
+        {
+          "description": "A reason added in a later MINOR version.",
+          "type": "string",
+          "const": "other"
+        }
+      ]
+    },
+    "SessionExpiring": {
+      "type": "object",
+      "properties": {
+        "seconds_left": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "seconds_left"
+      ]
+    }
+  }
+}

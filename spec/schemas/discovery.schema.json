@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Discovery",
+  "description": "`GET /.well-known/spectra`.",
+  "type": "object",
+  "properties": {
+    "api_base": {
+      "description": "Base URL of the API, ending with `/`. Must have the same origin as the\nsession (DESIGN §12.2). Endpoint paths are resolved relative to it.",
+      "type": "string"
+    },
+    "min_client_version": {
+      "type": "string"
+    },
+    "protocol_versions": {
+      "description": "Protocol versions the backend speaks, `MAJOR.MINOR`.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "releases_url": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "api_base",
+    "protocol_versions",
+    "min_client_version",
+    "releases_url"
+  ]
+}

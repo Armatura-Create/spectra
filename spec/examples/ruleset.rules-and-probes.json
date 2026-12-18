@@ -1,0 +1,121 @@
+{
+  "id": "community.example",
+  "version": "2026.12.1",
+  "rules": [
+    {
+      "id": "community.example/unsigned-dll-near-cs2",
+      "version": 3,
+      "title": "Unsigned DLL in the CS2 binary directory",
+      "category": "game_integrity",
+      "severity": "high",
+      "confidence": "medium",
+      "evidence_class": "observable",
+      "explanation": "An unsigned executable module that is not part of the game was found next to CS2 binaries.",
+      "when": {
+        "match": {
+          "fact": "inventory.cs2.files",
+          "where": [
+            {
+              "field": "path",
+              "is": {
+                "glob": "*.dll"
+              }
+            },
+            {
+              "field": "signature.status",
+              "is": {
+                "not_in": [
+                  "valid"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "community.example/loader-and-cleanup",
+      "version": 1,
+      "title": "Known loader artefact together with a cleared event log",
+      "category": "anti_forensics",
+      "severity": "critical",
+      "confidence": "medium",
+      "evidence_class": "heuristic",
+      "explanation": "A file used by a known loader exists and the Security event log was cleared in the inventory window.",
+      "when": {
+        "all": [
+          {
+            "match": {
+              "fact": "inventory.probes",
+              "where": [
+                {
+                  "field": "probe_id",
+                  "is": {
+                    "eq": "loader-dat"
+                  }
+                },
+                {
+                  "field": "exists",
+                  "is": {
+                    "eq": true
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "finding": "builtin/eventlog-cleared"
+          }
+        ]
+      }
+    },
+    {
+      "id": "community.example/allow-peripheral-suite",
+      "version": 1,
+      "title": "Signed peripheral software",
+      "category": "allowlist",
+      "severity": "info",
+      "confidence": "high",
+      "evidence_class": "observable",
+      "explanation": "Signed vendor software for mice and keyboards is not suspicious by itself.",
+      "effect": "suppress",
+      "when": {
+        "match": {
+          "fact": "inventory.processes",
+          "where": [
+            {
+              "field": "image.signature.signer",
+              "is": {
+                "in": [
+                  "Example Peripherals Inc."
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "probes": [
+    {
+      "id": "loader-dat",
+      "kind": "file",
+      "path": "%APPDATA%\\ExampleLoader\\loader.dat",
+      "collect": [
+        "exists",
+        "metadata",
+        "sha256"
+      ]
+    },
+    {
+      "id": "loader-reg",
+      "kind": "registry_value",
+      "path": "HKCU\\Software\\ExampleLoader",
+      "value_name": "InstallPath",
+      "collect": [
+        "exists",
+        "value"
+      ]
+    }
+  ]
+}

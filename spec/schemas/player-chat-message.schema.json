@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PlayerChatMessage",
+  "description": "`POST /v1/sessions/{id}/chat` — a message from the player (D30).",
+  "type": "object",
+  "properties": {
+    "client_msg_id": {
+      "description": "Client-generated id; the backend deduplicates retries by it.",
+      "type": "string"
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 1000,
+      "minLength": 1
+    }
+  },
+  "required": [
+    "client_msg_id",
+    "text"
+  ]
+}

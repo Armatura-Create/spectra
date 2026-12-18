@@ -1,0 +1,6 @@
+{
+  "event": "session_expiring",
+  "data": {
+    "seconds_left": 300
+  }
+}

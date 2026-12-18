@@ -1,0 +1,6 @@
+{
+  "event": "session_ended",
+  "data": {
+    "reason": "admin"
+  }
+}

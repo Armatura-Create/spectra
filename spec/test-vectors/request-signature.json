@@ -1,0 +1,13 @@
+{
+  "body": "{\"stage\":\"history\",\"stage_status\":\"running\",\"percent\":55}",
+  "description": "Ed25519 request signature (DESIGN §12.4). Private seed is public test data: 32 bytes of 0x07.",
+  "headers": {
+    "Spectra-Nonce": "AAECAwQFBgcICQoLDA0ODw",
+    "Spectra-Signature": "Ojkxz6Hdn5SvKFNQACuByXUFXzyn_wzCXPXkaiyagNO6KAXeB9owUFVpr_G8wSa01KEYRheIPPS1zoptluxvDA",
+    "Spectra-Timestamp": "1797595300"
+  },
+  "method": "POST",
+  "path_and_query": "/spectra-api/v1/sessions/s_01JF5X0J8Q/state",
+  "public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "signed_payload": "POST\n/spectra-api/v1/sessions/s_01JF5X0J8Q/state\n1797595300\nAAECAwQFBgcICQoLDA0ODw\n7d21b8698767ebb9845d8d28931bdbba4834a59854efa78e4a7af1ea23a8ba87"
+}

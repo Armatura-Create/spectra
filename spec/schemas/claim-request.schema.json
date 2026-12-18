@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClaimRequest",
+  "description": "`POST /v1/sessions/{code}/claim`, signed with the new key (proof of possession).",
+  "type": "object",
+  "properties": {
+    "client": {
+      "$ref": "#/$defs/ClientInfo"
+    },
+    "client_public_key": {
+      "description": "Ed25519 public key, base64url without padding.",
+      "type": "string"
+    },
+    "consent": {
+      "$ref": "#/$defs/Consent"
+    }
+  },
+  "required": [
+    "client_public_key",
+    "client",
+    "consent"
+  ],
+  "$defs": {
+    "Capabilities": {
+      "description": "Optional parts of the contract that this particular session uses.\nAnnounced before consent and repeated in the claim response (must match).",
+      "type": "object",
+      "properties": {
+        "backend_rules": {
+          "description": "The backend sends rules and/or probes (D5, D26).",
+          "type": "boolean"
+        },
+        "chat": {
+          "description": "Text chat fallback (D30).",
+          "type": "boolean"
+        },
+        "identity_challenge": {
+          "description": "The backend issues an in-game challenge code (D20).",
+          "type": "boolean"
+        },
+        "live_media": {
+          "description": "Screen + microphone up (WHIP), admin voice down (WHEP).",
+          "type": "boolean"
+        },
+        "recording": {
+          "description": "The backend records the live session (D8).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "live_media",
+        "recording",
+        "identity_challenge",
+        "backend_rules",
+        "chat"
+      ]
+    },
+    "ClientInfo": {
+      "description": "Client build information, self-reported (informational only, DESIGN §12.7).",
+      "type": "object",
+      "properties": {
+        "binary_sha256": {
+          "description": "SHA-256 of the running executable as computed by itself. Not a security control.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "git_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "protocol",
+        "binary_sha256"
+      ]
+    },
+    "Consent": {
+      "description": "What the player saw and agreed to. The backend must reject a claim whose consent\ndoes not match its own session info.",
+      "type": "object",
+      "properties": {
+        "accepted_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "capabilities": {
+          "$ref": "#/$defs/Capabilities"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConsentItem"
+          }
+        },
+        "media_origin": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "probe_count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ruleset_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "accepted_at",
+        "items",
+        "capabilities",
+        "probe_count"
+      ]
+    },
+    "ConsentItem": {
+      "type": "string",
+      "enum": [
+        "system_scan",
+        "screen_share",
+        "microphone",
+        "recording",
+        "backend_probes",
+        "chat"
+      ]
+    }
+  }
+}

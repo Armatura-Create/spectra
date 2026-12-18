@@ -1,0 +1,258 @@
+openapi: 3.1.0
+info:
+  title: SPECTRA backend contract
+  version: "1.0"
+  summary: API a community backend implements so the open-source SPECTRA client can run checks against it.
+  description: |
+    Normative prose, including signing, ordering and security requirements that
+    OpenAPI cannot express, is in `PROTOCOL.md`. Schemas in `schemas/` are generated
+    from the client's Rust types and are the source of truth for message shapes.
+    Examples: `examples/`. Test vectors: `test-vectors/`.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+
+# Paths below are relative to `api_base` from discovery (which ends with `/`),
+# except `/.well-known/spectra`, which is relative to the session origin.
+servers:
+  - url: https://{host}/{apiBase}
+    variables:
+      host:
+        default: cs.example.com
+      apiBase:
+        default: spectra-api
+
+components:
+  securitySchemes:
+    sessionToken:
+      type: http
+      scheme: bearer
+      description: |
+        `session_token` from the claim response. Every request using it MUST also
+        carry `Spectra-Timestamp`, `Spectra-Nonce` and `Spectra-Signature`
+        (PROTOCOL.md §6). The bearer token alone is not sufficient.
+    mediaToken:
+      type: http
+      scheme: bearer
+      description: "`media.media_token` from the claim response; WHIP/WHEP only."
+  parameters:
+    Protocol:
+      name: Spectra-Protocol
+      in: header
+      required: true
+      schema: { type: string, example: "1.0" }
+    Timestamp:
+      name: Spectra-Timestamp
+      in: header
+      required: true
+      schema: { type: string, pattern: "^-?[0-9]+$" }
+    Nonce:
+      name: Spectra-Nonce
+      in: header
+      required: true
+      schema: { type: string }
+    Signature:
+      name: Spectra-Signature
+      in: header
+      required: true
+      schema: { type: string }
+    Code:
+      name: code
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{10,16}$" }
+    SessionId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Problem:
+      description: Error (RFC 9457 + `code`, PROTOCOL.md §11).
+      content:
+        application/problem+json:
+          schema: { $ref: "./schemas/problem.schema.json" }
+
+paths:
+  /.well-known/spectra:
+    get:
+      operationId: discovery
+      summary: Discovery (relative to the session origin, not api_base).
+      responses:
+        "200":
+          description: Discovery document.
+          content:
+            application/json:
+              schema: { $ref: "./schemas/discovery.schema.json" }
+
+  /v1/sessions/{code}:
+    get:
+      operationId: getSessionInfo
+      summary: Public, pre-consent session information. MUST be rate limited per IP.
+      parameters:
+        - $ref: "#/components/parameters/Protocol"
+        - $ref: "#/components/parameters/Code"
+      responses:
+        "200":
+          description: Session info.
+          content:
+            application/json:
+              schema: { $ref: "./schemas/session-info.schema.json" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "426": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+
+  /v1/sessions/{code}/claim:
+    post:
+      operationId: claimSession
+      summary: Consume the one-time code and register the client's public key.
+      description: |
+        Signed with the key in the body (proof of possession, PROTOCOL.md §5).
+        Single use: a second claim of the same code returns 409 `session_consumed`.
+      parameters:
+        - $ref: "#/components/parameters/Protocol"
+        - $ref: "#/components/parameters/Code"
+        - $ref: "#/components/parameters/Timestamp"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Signature"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "./schemas/claim-request.schema.json" }
+      responses:
+        "200":
+          description: Session credentials and configuration.
+          content:
+            application/json:
+              schema: { $ref: "./schemas/claim-response.schema.json" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+
+  /v1/sessions/{id}/events:
+    get:
+      operationId: controlEvents
+      summary: Control channel (Server-Sent Events). The actual URL is `control_url` from the claim.
+      description: |
+        Each SSE frame is `event: <name>` + `data: <json>`; the canonical JSON form
+        `{"event": …, "data": …}` is described by `control-event.schema.json`.
+        Send `id:` on every frame; the client reconnects with `Last-Event-ID`.
+      security: [{ sessionToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Protocol"
+        - $ref: "#/components/parameters/SessionId"
+        - $ref: "#/components/parameters/Timestamp"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Signature"
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Event stream.
+          content:
+            text/event-stream:
+              schema: { $ref: "./schemas/control-event.schema.json" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+
+  /v1/sessions/{id}/state:
+    post:
+      operationId: postState
+      summary: Scan progress and heartbeat (at least every 15 s).
+      security: [{ sessionToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Protocol"
+        - $ref: "#/components/parameters/SessionId"
+        - $ref: "#/components/parameters/Timestamp"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Signature"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "./schemas/state-update.schema.json" }
+      responses:
+        "204": { description: Accepted. }
+        "401": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+
+  /v1/sessions/{id}/report:
+    put:
+      operationId: putReport
+      summary: Upload the signed report (idempotent by Idempotency-Key = report_id).
+      security: [{ sessionToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Protocol"
+        - $ref: "#/components/parameters/SessionId"
+        - $ref: "#/components/parameters/Timestamp"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Signature"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+        - name: Content-Encoding
+          in: header
+          required: true
+          schema: { type: string, const: gzip }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "./schemas/report-envelope.schema.json" }
+      responses:
+        "201": { description: Report stored. }
+        "200": { description: Same report_id and identical content already stored. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+
+  /v1/sessions/{id}/end:
+    post:
+      operationId: endSession
+      summary: The player (or the client) ends the session.
+      security: [{ sessionToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Protocol"
+        - $ref: "#/components/parameters/SessionId"
+        - $ref: "#/components/parameters/Timestamp"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Signature"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "./schemas/end-request.schema.json" }
+      responses:
+        "204": { description: Session ended. }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /v1/sessions/{id}/chat:
+    post:
+      operationId: postChat
+      summary: Chat message from the player (capability `chat`). Deduplicate by client_msg_id.
+      security: [{ sessionToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Protocol"
+        - $ref: "#/components/parameters/SessionId"
+        - $ref: "#/components/parameters/Timestamp"
+        - $ref: "#/components/parameters/Nonce"
+        - $ref: "#/components/parameters/Signature"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "./schemas/player-chat-message.schema.json" }
+      responses:
+        "204": { description: Delivered. }
+        "401": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }

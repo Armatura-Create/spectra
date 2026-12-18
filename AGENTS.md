@@ -23,7 +23,7 @@
 ## 3. Решения и документы
 
 - **Никогда молча не меняй утверждённое решение (D-номер).** Нужна смена — спроси владельца; после согласия добавь новый D-номер в раздел 0 и поправь все места в документах, которые на него ссылаются.
-- Любое изменение контракта меняет **одновременно**: `spec/` (OpenAPI/JSON Schema/PROTOCOL.md) → `crates/spectra-protocol` → `mock-server` → `docs/DESIGN.md` §11–12. Несогласованный контракт — это баг.
+- Любое изменение контракта меняет **одновременно**: типы в `crates/spectra-protocol` → перегенерация `spec/schemas` (`SPECTRA_BLESS=1 cargo test -p spectra-protocol`) → `spec/examples`, `spec/PROTOCOL.md`, `spec/openapi.yaml` → `mock-server` → `docs/DESIGN.md` §11–12. Схемы руками не правятся. Несогласованный контракт — это баг.
 - Протокол: MINOR — только обратно совместимые добавления; MAJOR — новый префикс `/vN` (D22).
 - Предположения, не проверенные на Windows, помечай **[S]** и вноси в список спайка P0.
 
@@ -90,8 +90,8 @@ cargo check --workspace --target x86_64-pc-windows-msvc
 
 ### Текущее состояние (обновлять в конце каждой фазы)
 
-- **P1 — в работе (~1/3).** Готово в `crates/spectra-protocol`: разбор источника сессии (имя файла, ссылка), JCS (только целые), ключ сессии Ed25519, подпись запросов, конверт отчёта, коды ошибок RFC 9457.
-- **Не сделано в P1:** `spec/openapi.yaml`, `spec/schemas/*.json`, `spec/PROTOCOL.md`, типизированные сообщения (session info, claim, state, report, rules, события SSE).
+- **P1 — готово (ждёт ревью владельца).** `crates/spectra-protocol`: источник сессии, discovery, JCS, подписи, все сообщения, события SSE, правила/пробы, отчёт. `spec/`: `PROTOCOL.md`, `openapi.yaml`, `schemas/` (генерируются из типов: `SPECTRA_BLESS=1 cargo test -p spectra-protocol`), `examples/` и `test-vectors/` (проверяются тестами; векторы независимо сверены OpenSSL).
+- **Следующая фаза — P2 (mock-server).** P0 (спайк) — только на Windows.
 - На Windows ещё ничего не запускалось. Спайк P0 не начат (нужна Windows-машина).
 
 ## 8. Тесты

@@ -1,0 +1,8 @@
+{
+  "event": "chat_message",
+  "data": {
+    "id": "m1",
+    "text": "Open the Downloads folder, please",
+    "sent_at": "2026-12-18T12:06:00Z"
+  }
+}

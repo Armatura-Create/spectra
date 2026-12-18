@@ -1,0 +1,6 @@
+{
+  "event": "request_monitor_switch",
+  "data": {
+    "target_index": 1
+  }
+}

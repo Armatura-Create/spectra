@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SessionInfo",
+  "description": "`GET /v1/sessions/{code}` — everything the player consents to, before consent.",
+  "type": "object",
+  "properties": {
+    "admin": {
+      "$ref": "#/$defs/AdminInfo"
+    },
+    "capabilities": {
+      "$ref": "#/$defs/Capabilities"
+    },
+    "community": {
+      "$ref": "#/$defs/Community"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "inventory_window_days": {
+      "description": "Inventory window N in days (D14).",
+      "type": "integer",
+      "format": "uint16",
+      "maximum": 90,
+      "minimum": 1
+    },
+    "max_duration_s": {
+      "description": "Session time limit (D29); recommended 3600.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "media_origin": {
+      "description": "`https://host[:port]` of the media server; present iff `capabilities.live_media`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "probe_count": {
+      "description": "Number of probes the player agrees to (D25). The list itself is shown after the scan.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "ruleset": {
+      "description": "Present iff `capabilities.backend_rules`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RulesetRef"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "server_time": {
+      "description": "Backend clock, unix seconds. Clients sign with this offset (DESIGN §12.4).",
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "community",
+    "admin",
+    "expires_at",
+    "server_time",
+    "inventory_window_days",
+    "capabilities",
+    "probe_count",
+    "max_duration_s"
+  ],
+  "$defs": {
+    "AdminInfo": {
+      "type": "object",
+      "properties": {
+        "avatar_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "description": "Untrusted text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "display_name"
+      ]
+    },
+    "Capabilities": {
+      "description": "Optional parts of the contract that this particular session uses.\nAnnounced before consent and repeated in the claim response (must match).",
+      "type": "object",
+      "properties": {
+        "backend_rules": {
+          "description": "The backend sends rules and/or probes (D5, D26).",
+          "type": "boolean"
+        },
+        "chat": {
+          "description": "Text chat fallback (D30).",
+          "type": "boolean"
+        },
+        "identity_challenge": {
+          "description": "The backend issues an in-game challenge code (D20).",
+          "type": "boolean"
+        },
+        "live_media": {
+          "description": "Screen + microphone up (WHIP), admin voice down (WHEP).",
+          "type": "boolean"
+        },
+        "recording": {
+          "description": "The backend records the live session (D8).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "live_media",
+        "recording",
+        "identity_challenge",
+        "backend_rules",
+        "chat"
+      ]
+    },
+    "Community": {
+      "type": "object",
+      "properties": {
+        "icon_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Untrusted text, shown with a \"reported by the server\" mark.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "RulesetRef": {
+      "description": "Identifies a ruleset and pins its exact content.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sha256": {
+          "description": "`sha256_hex(JCS(ruleset))`, fixed before consent (D25).",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "sha256"
+      ]
+    }
+  }
+}

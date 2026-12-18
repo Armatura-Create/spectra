@@ -1,0 +1,4 @@
+{
+  "reason": "consent_mismatch",
+  "detail": "ruleset sha256 differs from the one shown before consent"
+}

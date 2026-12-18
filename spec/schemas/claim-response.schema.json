@@ -1,0 +1,616 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClaimResponse",
+  "description": "Response to a successful claim.",
+  "type": "object",
+  "properties": {
+    "capabilities": {
+      "description": "Must equal the capabilities shown before consent.",
+      "$ref": "#/$defs/Capabilities"
+    },
+    "challenge": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Challenge"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "control_url": {
+      "description": "SSE endpoint (absolute URL on the API origin).",
+      "type": "string"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "media": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MediaConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ruleset": {
+      "description": "Full ruleset, kept as received JSON: its hash (`rules::ruleset_sha256`) must\nequal `SessionInfo.ruleset.sha256`. Parse with `Ruleset::parse`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Ruleset"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "server_time": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "session_id": {
+      "type": "string"
+    },
+    "session_token": {
+      "description": "Bearer token for all later requests (which are also signed).",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session_id",
+    "session_token",
+    "server_time",
+    "expires_at",
+    "control_url",
+    "capabilities"
+  ],
+  "$defs": {
+    "Capabilities": {
+      "description": "Optional parts of the contract that this particular session uses.\nAnnounced before consent and repeated in the claim response (must match).",
+      "type": "object",
+      "properties": {
+        "backend_rules": {
+          "description": "The backend sends rules and/or probes (D5, D26).",
+          "type": "boolean"
+        },
+        "chat": {
+          "description": "Text chat fallback (D30).",
+          "type": "boolean"
+        },
+        "identity_challenge": {
+          "description": "The backend issues an in-game challenge code (D20).",
+          "type": "boolean"
+        },
+        "live_media": {
+          "description": "Screen + microphone up (WHIP), admin voice down (WHEP).",
+          "type": "boolean"
+        },
+        "recording": {
+          "description": "The backend records the live session (D8).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "live_media",
+        "recording",
+        "identity_challenge",
+        "backend_rules",
+        "chat"
+      ]
+    },
+    "Challenge": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "Code the player types in the in-game chat (D20).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ]
+    },
+    "Condition": {
+      "description": "Externally tagged: `{\"all\":[…]}`, `{\"any\":[…]}`, `{\"not\":{…}}`,\n`{\"match\":{\"fact\":\"…\",\"where\":[…]}}`, `{\"finding\":\"rule-id\"}`.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "all"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "any"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/Condition"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "not"
+          ]
+        },
+        {
+          "description": "True if at least one fact of the collection satisfies every predicate.",
+          "type": "object",
+          "properties": {
+            "match": {
+              "$ref": "#/$defs/Match"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "match"
+          ]
+        },
+        {
+          "description": "True if the named rule produced a finding (correlation).",
+          "type": "object",
+          "properties": {
+            "finding": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "finding"
+          ]
+        }
+      ]
+    },
+    "Confidence": {
+      "description": "How reliable the conclusion is (DESIGN §10.3, D23).",
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "Effect": {
+      "oneOf": [
+        {
+          "description": "Produce a finding.",
+          "type": "string",
+          "const": "report"
+        },
+        {
+          "description": "Hide findings of other rules for the matched facts (known-good software).",
+          "type": "string",
+          "const": "suppress"
+        }
+      ]
+    },
+    "EvidenceClass": {
+      "description": "Kind of evidence (DESIGN §9).",
+      "oneOf": [
+        {
+          "description": "A direct fact: a file exists, a driver is loaded, a signature is invalid.",
+          "type": "string",
+          "const": "observable"
+        },
+        {
+          "description": "Suspicious, but has innocent explanations (a cleared event log).",
+          "type": "string",
+          "const": "indicator"
+        },
+        {
+          "description": "A conclusion drawn from several facts.",
+          "type": "string",
+          "const": "heuristic"
+        }
+      ]
+    },
+    "IceServer": {
+      "description": "Same shape as WebRTC `RTCIceServer`.",
+      "type": "object",
+      "properties": {
+        "credential": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "username": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "urls"
+      ]
+    },
+    "Match": {
+      "type": "object",
+      "properties": {
+        "fact": {
+          "description": "Fact collection, e.g. `inventory.drivers`.",
+          "type": "string"
+        },
+        "where": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Predicate"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "fact",
+        "where"
+      ]
+    },
+    "MediaConfig": {
+      "type": "object",
+      "properties": {
+        "ice_servers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IceServer"
+          }
+        },
+        "media_token": {
+          "description": "Bearer token for WHIP/WHEP. Never handed to the WebView.",
+          "type": "string"
+        },
+        "whep_url": {
+          "description": "WHEP endpoint for the admin's voice.",
+          "type": "string"
+        },
+        "whip_url": {
+          "description": "WHIP endpoint for screen + microphone (RFC 9725). Origin must equal `media_origin`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "whip_url",
+        "whep_url",
+        "media_token",
+        "ice_servers"
+      ]
+    },
+    "Predicate": {
+      "description": "`{\"field\": \"signature.status\", \"is\": {\"not_in\": [\"valid\"]}}`.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "description": "Dotted path inside the fact.",
+          "type": "string"
+        },
+        "is": {
+          "$ref": "#/$defs/Test"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "field",
+        "is"
+      ]
+    },
+    "Probe": {
+      "type": "object",
+      "properties": {
+        "collect": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProbeData"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ProbeKind"
+        },
+        "path": {
+          "description": "Exact path: no wildcards, no directory listing (D25).",
+          "type": "string"
+        },
+        "value_name": {
+          "description": "Required for `registry_value`, forbidden otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "path",
+        "collect"
+      ]
+    },
+    "ProbeData": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "exists",
+            "sha256",
+            "signature"
+          ]
+        },
+        {
+          "description": "Size and timestamps (files), last write time (registry keys).",
+          "type": "string",
+          "const": "metadata"
+        },
+        {
+          "description": "Registry value only: `DWORD/QWORD/SZ/EXPAND_SZ`, ≤ 1 KiB, as a string (D27).",
+          "type": "string",
+          "const": "value"
+        }
+      ]
+    },
+    "ProbeKind": {
+      "type": "string",
+      "enum": [
+        "file",
+        "registry_key",
+        "registry_value"
+      ]
+    },
+    "Range": {
+      "type": "object",
+      "properties": {
+        "max": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "min": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Rule": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "effect": {
+          "$ref": "#/$defs/Effect",
+          "default": "report"
+        },
+        "evidence_class": {
+          "$ref": "#/$defs/EvidenceClass"
+        },
+        "explanation": {
+          "description": "Required: every finding must explain itself.",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "when": {
+          "$ref": "#/$defs/Condition"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "title",
+        "category",
+        "severity",
+        "confidence",
+        "evidence_class",
+        "explanation",
+        "when"
+      ]
+    },
+    "Ruleset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "probes": {
+          "description": "Probes run before evaluation. A ruleset may contain only probes and let the\nbackend match results itself (D26).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Probe"
+          }
+        },
+        "rules": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Rule"
+          }
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ]
+    },
+    "Scalar": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "Severity": {
+      "description": "How important a finding would be if true (DESIGN §10.3, D23).",
+      "type": "string",
+      "enum": [
+        "info",
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "Test": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "eq": {
+              "$ref": "#/$defs/Scalar"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "eq"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "in": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Scalar"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "in"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not_in": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Scalar"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "not_in"
+          ]
+        },
+        {
+          "description": "Rust `regex` syntax: linear time, no backtracking (AGENTS.md §4.10).",
+          "type": "object",
+          "properties": {
+            "regex": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "regex"
+          ]
+        },
+        {
+          "description": "`*` and `?`, case-insensitive (Windows paths).",
+          "type": "object",
+          "properties": {
+            "glob": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "glob"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "range": {
+              "$ref": "#/$defs/Range"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "range"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "exists": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "exists"
+          ]
+        }
+      ]
+    }
+  }
+}

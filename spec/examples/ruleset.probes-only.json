@@ -1,0 +1,25 @@
+{
+  "id": "community.example/private",
+  "version": "7",
+  "probes": [
+    {
+      "id": "p1",
+      "kind": "file",
+      "path": "C:\\ProgramData\\Example\\x.sys",
+      "collect": [
+        "exists",
+        "sha256",
+        "signature"
+      ]
+    },
+    {
+      "id": "p2",
+      "kind": "registry_key",
+      "path": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\examplekd",
+      "collect": [
+        "exists",
+        "metadata"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Problem",
+  "type": "object",
+  "properties": {
+    "code": {
+      "$ref": "#/$defs/ProblemCode"
+    },
+    "detail": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "min_client_version": {
+      "description": "Present with `protocol_unsupported`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "releases_url": {
+      "description": "Present with `protocol_unsupported`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "type": "integer",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0
+    },
+    "title": {
+      "type": "string"
+    },
+    "type": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "title",
+    "status",
+    "code"
+  ],
+  "$defs": {
+    "ProblemCode": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "session_not_found",
+            "session_expired",
+            "session_consumed",
+            "protocol_unsupported",
+            "signature_invalid",
+            "replay_detected",
+            "rate_limited",
+            "report_conflict",
+            "report_too_large",
+            "capability_unavailable"
+          ]
+        },
+        {
+          "description": "A code added by a newer protocol MINOR version (forward compatibility).",
+          "type": "string",
+          "const": "unknown"
+        }
+      ]
+    }
+  }
+}

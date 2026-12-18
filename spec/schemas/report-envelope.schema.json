@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReportEnvelope",
+  "type": "object",
+  "properties": {
+    "envelope": {
+      "type": "string"
+    },
+    "report": true,
+    "signature": {
+      "$ref": "#/$defs/ReportSignature"
+    }
+  },
+  "required": [
+    "envelope",
+    "report",
+    "signature"
+  ],
+  "$defs": {
+    "ReportSignature": {
+      "type": "object",
+      "properties": {
+        "alg": {
+          "type": "string"
+        },
+        "canonicalization": {
+          "type": "string"
+        },
+        "public_key": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "alg",
+        "canonicalization",
+        "public_key",
+        "value"
+      ]
+    }
+  }
+}

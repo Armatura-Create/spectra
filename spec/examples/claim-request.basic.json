@@ -1,0 +1,30 @@
+{
+  "client_public_key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+  "client": {
+    "version": "0.1.0",
+    "protocol": "1.0",
+    "git_commit": "393535c",
+    "binary_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+  },
+  "consent": {
+    "accepted_at": "2026-12-18T12:01:05Z",
+    "items": [
+      "system_scan",
+      "screen_share",
+      "microphone",
+      "recording",
+      "backend_probes",
+      "chat"
+    ],
+    "capabilities": {
+      "live_media": true,
+      "recording": true,
+      "identity_challenge": true,
+      "backend_rules": true,
+      "chat": true
+    },
+    "ruleset_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "media_origin": "https://media.cs.example.com",
+    "probe_count": 2
+  }
+}

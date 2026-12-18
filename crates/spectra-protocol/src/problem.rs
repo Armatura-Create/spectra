@@ -1,10 +1,11 @@
 //! Error responses: RFC 9457 Problem Details + a machine-readable `code` (DESIGN §12.5).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub const CONTENT_TYPE: &str = "application/problem+json";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProblemCode {
     SessionNotFound,
@@ -30,7 +31,7 @@ impl ProblemCode {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Problem {
     #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
     pub type_uri: Option<String>,

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EndRequest",
+  "description": "`POST /v1/sessions/{id}/end` — the player (or the client) ends the session.",
+  "type": "object",
+  "properties": {
+    "detail": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reason": {
+      "$ref": "#/$defs/EndReason"
+    }
+  },
+  "required": [
+    "reason"
+  ],
+  "$defs": {
+    "EndReason": {
+      "oneOf": [
+        {
+          "description": "The player pressed \"End check\".",
+          "type": "string",
+          "const": "player_stopped"
+        },
+        {
+          "description": "Claim response differs from what the player consented to (DESIGN §8.2).",
+          "type": "string",
+          "const": "consent_mismatch"
+        },
+        {
+          "description": "The client cannot continue (details in `detail`).",
+          "type": "string",
+          "const": "client_error"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,280 @@
+{
+  "envelope": "spectra.report-envelope/1",
+  "report": {
+    "checks": [
+      {
+        "coverage": null,
+        "duration_ms": 4200,
+        "errors": [],
+        "id": "cs2.install",
+        "inventory_ref": "inventory.cs2",
+        "limitations": [],
+        "stage": "game",
+        "status": "completed",
+        "truncated": false
+      },
+      {
+        "coverage": {
+          "from": "2026-12-01T08:00:00Z",
+          "requested_days": 30,
+          "to": "2026-12-18T12:03:00Z"
+        },
+        "duration_ms": 61000,
+        "errors": [],
+        "id": "history.usn",
+        "inventory_ref": "inventory.usn",
+        "limitations": [
+          "journal_shorter_than_window"
+        ],
+        "stage": "history",
+        "status": "partial",
+        "truncated": false
+      },
+      {
+        "coverage": null,
+        "duration_ms": 12,
+        "errors": [
+          {
+            "code": "ERROR_SHARING_VIOLATION",
+            "message": "Amcache.hve is in use"
+          }
+        ],
+        "id": "history.amcache",
+        "inventory_ref": null,
+        "limitations": [
+          "hive_locked"
+        ],
+        "stage": "history",
+        "status": "unavailable",
+        "truncated": false
+      }
+    ],
+    "client": {
+      "binary_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "protocol": "1.0",
+      "version": "0.1.0"
+    },
+    "environment": {
+      "displays": {
+        "count": 2,
+        "streamed_index": 0
+      },
+      "elevation": {
+        "interactive_sid": "S-1-5-21-1-2-3-1001",
+        "mode": "same_account",
+        "process_sid": "S-1-5-21-1-2-3-1001"
+      },
+      "os": {
+        "arch": "x64",
+        "build": 26100,
+        "display_version": "24H2",
+        "product": "Windows 11 Pro",
+        "ubr": 2605
+      },
+      "security": {
+        "hvci": false,
+        "kernel_debug": false,
+        "secure_boot": true,
+        "test_signing": false,
+        "vulnerable_driver_blocklist": true
+      }
+    },
+    "findings": [
+      {
+        "category": "game_integrity",
+        "confidence": "medium",
+        "evidence": [
+          {
+            "ref": "inventory.cs2.files[0]",
+            "summary": "game\\bin\\win64\\dxgi.dll is unsigned"
+          }
+        ],
+        "evidence_class": "observable",
+        "explanation": "An unsigned executable module that is not part of the game was found next to CS2 binaries.",
+        "id": "a1d0c6e8-3f7a-4c2b-9b1e-5d6f7a8b9c0d",
+        "rule_id": "community.example/unsigned-dll-near-cs2",
+        "rule_version": 3,
+        "severity": "high",
+        "source": "backend",
+        "title": "Unsigned DLL in the CS2 binary directory"
+      }
+    ],
+    "identity_binding": {
+      "challenge": {
+        "displayed_at": "2026-12-18T12:01:10Z",
+        "issued": true
+      },
+      "limitations": [
+        "client_self_reported"
+      ],
+      "steam": {
+        "active_steamid64": "76561197960287930",
+        "known_accounts": [
+          {
+            "last_login": "2026-12-18T11:40:00Z",
+            "most_recent": true,
+            "steamid64": "76561197960287930"
+          }
+        ],
+        "running_app_id": 730
+      }
+    },
+    "inventory": {
+      "amcache": [],
+      "bam": [],
+      "cs2": {
+        "build_id": "20481234",
+        "configs": [
+          {
+            "content": "bind \"mwheeldown\" \"+jump\"\nfps_max 0\n",
+            "path": "game\\csgo\\cfg\\autoexec.cfg",
+            "size": 42,
+            "truncated": false
+          }
+        ],
+        "demos": [
+          {
+            "modified": "2026-12-17T22:00:00Z",
+            "name": "match_2026-12-17.dem",
+            "size": 73400320
+          }
+        ],
+        "files": [
+          {
+            "created": "2026-11-02T10:00:00Z",
+            "modified": "2026-12-17T21:14:03Z",
+            "path": "D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\dxgi.dll",
+            "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            "sha256_skipped": null,
+            "signature": {
+              "issuer": null,
+              "kind": "none",
+              "signed_at": null,
+              "signer": null,
+              "status": "unsigned"
+            },
+            "size": 1048576,
+            "version_info": null
+          }
+        ],
+        "install_path": "D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive",
+        "launch_options": "-novid"
+      },
+      "defender": {
+        "exclusions_accessible": false,
+        "extension_exclusions": [],
+        "path_exclusions": [],
+        "process_exclusions": [],
+        "realtime_protection": true
+      },
+      "devices": [
+        {
+          "class": "hid",
+          "description": "USB Input Device",
+          "driver_service": "mouhid",
+          "instance_id": "HID\\VID_046D&PID_C08B\\7&1",
+          "product_id": "C08B",
+          "vendor_id": "046D"
+        }
+      ],
+      "drivers": [],
+      "eventlog": [],
+      "prefetch": [],
+      "probes": [
+        {
+          "error": null,
+          "exists": false,
+          "file": null,
+          "probe_id": "loader-dat",
+          "registry": null
+        },
+        {
+          "error": null,
+          "exists": true,
+          "file": null,
+          "probe_id": "loader-reg",
+          "registry": {
+            "last_write": "2026-11-30T19:00:00Z",
+            "value": "C:\\Users\\player\\AppData\\Roaming\\ExampleLoader",
+            "value_type": "sz"
+          }
+        }
+      ],
+      "processes": [
+        {
+          "command_line": "cs2.exe -steam -novid",
+          "image": {
+            "created": "2026-11-02T10:00:00Z",
+            "modified": "2026-12-17T21:14:03Z",
+            "path": "D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe",
+            "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            "sha256_skipped": null,
+            "signature": {
+              "issuer": "Example CA",
+              "kind": "embedded",
+              "signed_at": null,
+              "signer": "Valve Corp.",
+              "status": "valid"
+            },
+            "size": 1048576,
+            "version_info": null
+          },
+          "name": "cs2.exe",
+          "owner_sid": "S-1-5-21-1-2-3-1001",
+          "pid": 4120,
+          "ppid": 3880,
+          "session_id": 1,
+          "started_at": "2026-12-18T11:41:00Z"
+        }
+      ],
+      "usn": [
+        {
+          "path": "D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\dxgi.dll",
+          "reasons": [
+            "file_create"
+          ],
+          "timestamp": "2026-12-17T21:14:03Z",
+          "usn": "98765432101",
+          "volume": "D:"
+        }
+      ],
+      "usn_journals": [
+        {
+          "journal_id": "133787245069012345",
+          "oldest_record_at": "2026-12-01T08:00:00Z",
+          "volume": "C:"
+        }
+      ]
+    },
+    "limitations": [
+      "no_kernel_visibility",
+      "no_cs2_memory_inspection",
+      "dma_and_external_hardware_not_detectable",
+      "client_can_be_forged_verify_with_live_session"
+    ],
+    "report_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+    "rules": {
+      "backend_ruleset": {
+        "id": "community.example",
+        "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "version": "2026.12.1"
+      },
+      "builtin_version": "2026.12.1",
+      "rejected": []
+    },
+    "schema": "spectra.report/1",
+    "session_id": "s_01JF5X0J8Q",
+    "timing": {
+      "clock_skew_ms": -93000,
+      "duration_ms": 215000,
+      "finished_at": "2026-12-18T12:04:41Z",
+      "started_at": "2026-12-18T12:01:06Z"
+    }
+  },
+  "signature": {
+    "alg": "Ed25519",
+    "canonicalization": "JCS-RFC8785",
+    "public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+    "value": "wmrsTzWgXqORI3zcvirJ_E8OmfiLbr9gUckayEXOFvaAVAQoS86m8EXCAFk7g48JKYlMThYlshfM0quzPNjyCw"
+  }
+}

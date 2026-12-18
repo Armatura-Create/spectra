@@ -1,0 +1,20 @@
+{
+  "community": {
+    "name": "Tiny Server"
+  },
+  "admin": {
+    "display_name": "Op"
+  },
+  "expires_at": "2026-12-18T12:10:00Z",
+  "server_time": 1797595200,
+  "inventory_window_days": 14,
+  "capabilities": {
+    "live_media": false,
+    "recording": false,
+    "identity_challenge": false,
+    "backend_rules": false,
+    "chat": false
+  },
+  "probe_count": 0,
+  "max_duration_s": 1800
+}

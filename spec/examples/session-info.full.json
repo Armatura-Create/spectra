@@ -1,0 +1,28 @@
+{
+  "community": {
+    "name": "Example CS2 Community",
+    "icon_url": "https://cs.example.com/icon.png"
+  },
+  "admin": {
+    "display_name": "Alex",
+    "avatar_url": "https://cs.example.com/a/alex.png"
+  },
+  "expires_at": "2026-12-18T12:10:00Z",
+  "server_time": 1797595200,
+  "inventory_window_days": 30,
+  "capabilities": {
+    "live_media": true,
+    "recording": true,
+    "identity_challenge": true,
+    "backend_rules": true,
+    "chat": true
+  },
+  "media_origin": "https://media.cs.example.com",
+  "probe_count": 2,
+  "ruleset": {
+    "id": "community.example",
+    "version": "2026.12.1",
+    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+  },
+  "max_duration_s": 3600
+}

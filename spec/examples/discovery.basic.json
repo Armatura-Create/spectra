@@ -1,0 +1,8 @@
+{
+  "api_base": "https://cs.example.com/spectra-api/",
+  "protocol_versions": [
+    "1.0"
+  ],
+  "min_client_version": "0.1.0",
+  "releases_url": "https://example.invalid/spectra/releases"
+}

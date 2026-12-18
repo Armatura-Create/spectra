@@ -558,7 +558,7 @@ Collectors ──► FactStore (типизированные факты с id) �
 }
 ```
 
-## 12. Контракт бэкенда (сводка; нормативная версия — `spec/openapi.yaml` + `spec/PROTOCOL.md`)
+## 12. Контракт бэкенда (сводка; нормативная версия — `spec/PROTOCOL.md`, `spec/openapi.yaml`, `spec/schemas/`; при расхождении прав `spec/`)
 
 ### 12.1 Источник сессии
 
@@ -585,7 +585,7 @@ code = Crockford Base32, 10..16 символов (≥ 50 бит)
 { "api_base": "https://<host>/spectra-api", "protocol_versions": ["1.0"], "min_client_version": "0.1.0", "releases_url": "https://github.com/…/releases" }
 ```
 
-`api_base` должен быть того же origin (иначе клиент отказывается — защита от подмены домена в согласии).
+`api_base` должен быть того же origin и оканчиваться на `/` (иначе клиент отказывается — защита от подмены домена в согласии).
 
 ### 12.3 Эндпоинты v1
 
@@ -593,8 +593,8 @@ code = Crockford Base32, 10..16 символов (≥ 50 бит)
 
 | Метод и путь | Auth | Назначение |
 |---|---|---|
-| `GET /v1/sessions/{code}` | — | Публичная информация до согласия: `community{name,icon_url}`, `admin{display_name,avatar_url}`, `expires_at`, `inventory_window_days`, `capabilities{live_media, recording, identity_challenge, backend_rules}`, `recording{enabled}`, `media_origin` (схема+хост+порт медиасервера), `probe_count`, `ruleset{id, version, sha256}` (sha256 — от JCS полного набора правил и проб, D25), `max_duration_s` (рекомендация 60 мин, D29), `server_time` (unix-секунды, 12.4). Без секретов. **Бэкенд обязан** ограничивать частоту запросов (по IP) — защита от перебора кодов. |
-| `POST /v1/sessions/{code}/claim` | подпись новым ключом (proof of possession) | Тело: `client_public_key`, `client{version,protocol,binary_sha256}`, `consent{accepted_at, items[], ruleset_sha256, media_origin, recording}`. Ответ: `session_id`, `session_token` (bearer, TTL = длительность сессии), `server_time`, `control_url`, `media{whip_url, whep_url, media_token, ice_servers[]}`, `recording{enabled}`, `ruleset{…полный…}`, `challenge{code}?`. Повторный claim → `409 session_consumed`. Расхождение с согласованным → клиент прерывает (8.2 п. 4). |
+| `GET /v1/sessions/{code}` | — | Публичная информация до согласия: `community{name,icon_url}`, `admin{display_name,avatar_url}`, `expires_at`, `inventory_window_days`, `capabilities{live_media, recording, identity_challenge, backend_rules, chat}` (что использует **эта** сессия), `media_origin` (схема+хост+порт медиасервера), `probe_count`, `ruleset{id, version, sha256}` (sha256 — от JCS полного набора правил и проб, D25), `max_duration_s` (рекомендация 60 мин, D29), `server_time` (unix-секунды, 12.4). Без секретов. **Бэкенд обязан** ограничивать частоту запросов (по IP) — защита от перебора кодов. |
+| `POST /v1/sessions/{code}/claim` | подпись новым ключом (proof of possession) | Тело: `client_public_key`, `client{version,protocol,binary_sha256}`, `consent{accepted_at, items[], capabilities, ruleset_sha256, media_origin, probe_count}`. Ответ: `session_id`, `session_token` (bearer, TTL = длительность сессии), `server_time`, `control_url`, `capabilities`, `media{whip_url, whep_url, media_token, ice_servers[]}`, `ruleset` (полный, хэш считается по JSON **как отправлен**), `challenge{code}?`. Повторный claim → `409 session_consumed`. Расхождение с согласованным → клиент прерывает (8.2 п. 4). |
 | `GET {control_url}` | bearer + подпись | SSE канал управления (12.6). |
 | `POST /v1/sessions/{id}/state` | bearer + подпись | Прогресс: `stage`, `stage_status`, `percent`, `displays{count, streamed_index}`. Также heartbeat (каждые 15 с). |
 | `PUT /v1/sessions/{id}/report` | bearer + подпись, `Idempotency-Key: <report_id>` | Конверт 11.1, gzip. `201` создан; `200` тот же report_id и тот же хэш уже принят; `409` другой отчёт для сессии уже есть; `413` слишком большой. |

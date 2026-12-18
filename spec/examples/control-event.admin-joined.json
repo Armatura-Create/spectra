@@ -1,0 +1,7 @@
+{
+  "event": "admin_joined",
+  "data": {
+    "display_name": "Alex",
+    "avatar_url": "https://cs.example.com/a/alex.png"
+  }
+}

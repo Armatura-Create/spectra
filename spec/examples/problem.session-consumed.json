@@ -1,0 +1,5 @@
+{
+  "title": "Session code already used",
+  "status": 409,
+  "code": "session_consumed"
+}

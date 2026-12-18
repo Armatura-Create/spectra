@@ -1,0 +1,9 @@
+{
+  "type": "https://example.invalid/problems/protocol-unsupported",
+  "title": "Client protocol is not supported",
+  "status": 426,
+  "detail": "This backend speaks protocol 2.x",
+  "code": "protocol_unsupported",
+  "min_client_version": "2.0.0",
+  "releases_url": "https://example.invalid/spectra/releases"
+}

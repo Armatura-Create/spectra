@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StateUpdate",
+  "description": "`POST /v1/sessions/{id}/state` — progress and heartbeat (every 15 s).",
+  "type": "object",
+  "properties": {
+    "displays": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DisplayState"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "media": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MediaState"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "percent": {
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 100,
+      "minimum": 0
+    },
+    "stage": {
+      "$ref": "#/$defs/Stage"
+    },
+    "stage_status": {
+      "$ref": "#/$defs/StageStatus"
+    }
+  },
+  "required": [
+    "stage",
+    "stage_status",
+    "percent"
+  ],
+  "$defs": {
+    "DisplayState": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "streamed_index": {
+          "description": "Approximate (WebRTC exposes no monitor id, DESIGN §7.4).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "count"
+      ]
+    },
+    "MediaState": {
+      "type": "object",
+      "properties": {
+        "listening": {
+          "type": "boolean"
+        },
+        "publishing": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "publishing",
+        "listening"
+      ]
+    },
+    "Stage": {
+      "description": "Scan stages as shown to the player and the admin (DESIGN §9.13).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "preparation",
+            "processes",
+            "game",
+            "kernel",
+            "history",
+            "devices",
+            "probes",
+            "analysis",
+            "upload"
+          ]
+        },
+        {
+          "description": "Report uploaded; the session stays open for the conversation with the admin.",
+          "type": "string",
+          "const": "awaiting_admin"
+        }
+      ]
+    },
+    "StageStatus": {
+      "type": "string",
+      "enum": [
+        "running",
+        "done",
+        "failed"
+      ]
+    }
+  }
+}

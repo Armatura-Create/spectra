@@ -8,6 +8,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -66,6 +67,12 @@ impl SessionKey {
         let key = SigningKey::from_bytes(&seed);
         seed.zeroize();
         Ok(Self(key))
+    }
+
+    /// Fixed key for published test vectors only.
+    #[cfg(test)]
+    pub(crate) fn from_seed(seed: [u8; 32]) -> Self {
+        Self(SigningKey::from_bytes(&seed))
     }
 
     pub fn public_key(&self) -> PublicKey {
@@ -198,14 +205,14 @@ pub fn verify_request(
     key.verify(&payload, &signature.signature)
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ReportEnvelope {
     pub envelope: String,
     pub report: Value,
     pub signature: ReportSignature,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReportSignature {
     pub alg: String,
     pub canonicalization: String,
@@ -387,6 +394,75 @@ mod tests {
             wrong_alg.verify(&pk),
             Err(VerifyError::Unsupported)
         ));
+    }
+
+    /// Regenerates (with `SPECTRA_BLESS=1`) or checks the published vectors that
+    /// backend authors use to test their verification code. Ed25519 is
+    /// deterministic, so a fixed seed gives fixed signatures.
+    #[test]
+    fn published_test_vectors_are_up_to_date() {
+        let spec = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec");
+        let key = SessionKey::from_seed([7u8; 32]);
+
+        let body = br#"{"stage":"history","stage_status":"running","percent":55}"#;
+        let sig = key.sign_request_with_nonce(
+            "POST",
+            "/spectra-api/v1/sessions/s_01JF5X0J8Q/state",
+            1797595300,
+            "AAECAwQFBgcICQoLDA0ODw",
+            body,
+        );
+        let payload = request_signing_payload(
+            "POST",
+            "/spectra-api/v1/sessions/s_01JF5X0J8Q/state",
+            1797595300,
+            &sig.nonce,
+            body,
+        );
+        let request_vector = json!({
+            "description": "Ed25519 request signature (DESIGN §12.4). Private seed is public test data: 32 bytes of 0x07.",
+            "public_key": key.public_key().to_base64(),
+            "method": "POST",
+            "path_and_query": "/spectra-api/v1/sessions/s_01JF5X0J8Q/state",
+            "body": std::str::from_utf8(body).unwrap(),
+            "headers": {
+                HEADER_TIMESTAMP: sig.timestamp.to_string(),
+                HEADER_NONCE: sig.nonce,
+                HEADER_SIGNATURE: sig.signature,
+            },
+            "signed_payload": String::from_utf8(payload).unwrap(),
+        });
+
+        let report: Value = serde_json::from_str(
+            &std::fs::read_to_string(spec.join("examples/report.typical.json")).unwrap(),
+        )
+        .unwrap();
+        let envelope = serde_json::to_value(key.sign_report(report).unwrap()).unwrap();
+
+        let files = [
+            (
+                spec.join("test-vectors/request-signature.json"),
+                request_vector,
+            ),
+            (
+                spec.join("examples/report-envelope.test-vector.json"),
+                envelope,
+            ),
+        ];
+        for (path, value) in files {
+            let rendered = serde_json::to_string_pretty(&value).unwrap() + "\n";
+            if std::env::var_os("SPECTRA_BLESS").is_some() {
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(&path, rendered).unwrap();
+            } else {
+                assert_eq!(
+                    std::fs::read_to_string(&path).ok(),
+                    Some(rendered),
+                    "{} is stale",
+                    path.display()
+                );
+            }
+        }
     }
 
     #[test]

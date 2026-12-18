@@ -1,0 +1,13 @@
+{
+  "stage": "history",
+  "stage_status": "running",
+  "percent": 55,
+  "displays": {
+    "count": 2,
+    "streamed_index": 0
+  },
+  "media": {
+    "publishing": true,
+    "listening": true
+  }
+}

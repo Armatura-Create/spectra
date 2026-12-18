@@ -1,0 +1,1471 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Report",
+  "type": "object",
+  "properties": {
+    "checks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CheckResult"
+      }
+    },
+    "client": {
+      "$ref": "#/$defs/ClientInfo"
+    },
+    "environment": {
+      "$ref": "#/$defs/Environment"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Finding"
+      }
+    },
+    "identity_binding": {
+      "$ref": "#/$defs/IdentityBinding"
+    },
+    "inventory": {
+      "$ref": "#/$defs/Inventory"
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "report_id": {
+      "description": "UUID v4; also the upload `Idempotency-Key`.",
+      "type": "string"
+    },
+    "rules": {
+      "$ref": "#/$defs/RulesSummary"
+    },
+    "schema": {
+      "description": "Always [`REPORT_SCHEMA`].",
+      "type": "string"
+    },
+    "session_id": {
+      "type": "string"
+    },
+    "timing": {
+      "$ref": "#/$defs/Timing"
+    }
+  },
+  "required": [
+    "schema",
+    "report_id",
+    "session_id",
+    "client",
+    "rules",
+    "timing",
+    "environment",
+    "identity_binding",
+    "checks",
+    "findings",
+    "inventory",
+    "limitations"
+  ],
+  "$defs": {
+    "AmcacheEntry": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "publisher": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recorded_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "sha1": {
+          "description": "As stored by Windows.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "BamEntry": {
+      "type": "object",
+      "properties": {
+        "last_executed": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "last_executed"
+      ]
+    },
+    "ChallengeState": {
+      "type": "object",
+      "properties": {
+        "displayed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "issued": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "issued"
+      ]
+    },
+    "CheckError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "Win32/NTSTATUS name or a client code such as `timeout`, `panic`.",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "CheckResult": {
+      "type": "object",
+      "properties": {
+        "coverage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Coverage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CheckError"
+          }
+        },
+        "id": {
+          "description": "e.g. `history.usn` (DESIGN §9).",
+          "type": "string"
+        },
+        "inventory_ref": {
+          "description": "Path of the related inventory section, e.g. `inventory.usn`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "stage": {
+          "$ref": "#/$defs/Stage"
+        },
+        "status": {
+          "$ref": "#/$defs/CheckStatus"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "stage",
+        "status",
+        "duration_ms",
+        "truncated",
+        "limitations",
+        "errors"
+      ]
+    },
+    "CheckStatus": {
+      "type": "string",
+      "enum": [
+        "completed",
+        "partial",
+        "failed",
+        "unavailable",
+        "skipped"
+      ]
+    },
+    "ClientInfo": {
+      "description": "Client build information, self-reported (informational only, DESIGN §12.7).",
+      "type": "object",
+      "properties": {
+        "binary_sha256": {
+          "description": "SHA-256 of the running executable as computed by itself. Not a security control.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "git_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "protocol",
+        "binary_sha256"
+      ]
+    },
+    "Confidence": {
+      "description": "How reliable the conclusion is (DESIGN §10.3, D23).",
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "ConfigFile": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "description": "≤ 64 KiB per file, ≤ 1 MiB in total (D24).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "size",
+        "truncated"
+      ]
+    },
+    "Coverage": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "requested_days": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "requested_days"
+      ]
+    },
+    "Cs2Inventory": {
+      "type": "object",
+      "properties": {
+        "build_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "configs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigFile"
+          }
+        },
+        "demos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DemoFile"
+          }
+        },
+        "files": {
+          "description": "Executables in the game's binary directories.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileMeta"
+          }
+        },
+        "install_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "launch_options": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "files",
+        "configs",
+        "demos"
+      ]
+    },
+    "DefenderInfo": {
+      "type": "object",
+      "properties": {
+        "exclusions_accessible": {
+          "description": "False when Windows denied access to the exclusion lists.",
+          "type": "boolean"
+        },
+        "extension_exclusions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "path_exclusions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "process_exclusions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "realtime_protection": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "exclusions_accessible",
+        "path_exclusions",
+        "process_exclusions",
+        "extension_exclusions"
+      ]
+    },
+    "DemoFile": {
+      "type": "object",
+      "properties": {
+        "modified": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "size"
+      ]
+    },
+    "DeviceEntry": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "`pci`, `hid`, `usb`.",
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "driver_service": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vendor_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "class",
+        "instance_id"
+      ]
+    },
+    "DisplaySummary": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "streamed_index": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "count"
+      ]
+    },
+    "DriverEntry": {
+      "type": "object",
+      "properties": {
+        "file_missing": {
+          "description": "Loaded, but its file is gone from disk.",
+          "type": "boolean"
+        },
+        "image": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileMeta"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "loaded": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "service_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "loaded",
+        "file_missing"
+      ]
+    },
+    "Elevation": {
+      "type": "object",
+      "properties": {
+        "interactive_sid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/ElevationMode"
+        },
+        "process_sid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "process_sid"
+      ]
+    },
+    "ElevationMode": {
+      "description": "`other_account`: UAC was approved with another account's credentials, so the\nclient reads the interactive player's profile explicitly (DESIGN §7.1).",
+      "type": "string",
+      "enum": [
+        "same_account",
+        "other_account",
+        "unknown"
+      ]
+    },
+    "Environment": {
+      "type": "object",
+      "properties": {
+        "displays": {
+          "$ref": "#/$defs/DisplaySummary"
+        },
+        "elevation": {
+          "$ref": "#/$defs/Elevation"
+        },
+        "os": {
+          "$ref": "#/$defs/OsInfo"
+        },
+        "security": {
+          "$ref": "#/$defs/SecurityState"
+        }
+      },
+      "required": [
+        "os",
+        "security",
+        "elevation",
+        "displays"
+      ]
+    },
+    "EventLogEntry": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "type": "string"
+        },
+        "event_id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "provider": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "time": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "channel",
+        "event_id",
+        "provider",
+        "time",
+        "summary"
+      ]
+    },
+    "EvidenceClass": {
+      "description": "Kind of evidence (DESIGN §9).",
+      "oneOf": [
+        {
+          "description": "A direct fact: a file exists, a driver is loaded, a signature is invalid.",
+          "type": "string",
+          "const": "observable"
+        },
+        {
+          "description": "Suspicious, but has innocent explanations (a cleared event log).",
+          "type": "string",
+          "const": "indicator"
+        },
+        {
+          "description": "A conclusion drawn from several facts.",
+          "type": "string",
+          "const": "heuristic"
+        }
+      ]
+    },
+    "EvidenceRef": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "description": "Path of the fact, e.g. `inventory.drivers[3]`.",
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "summary"
+      ]
+    },
+    "FileMeta": {
+      "description": "File metadata (DESIGN §11.4).",
+      "type": "object",
+      "properties": {
+        "created": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "modified": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sha256_skipped": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HashSkip"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signature": {
+          "$ref": "#/$defs/SignatureInfo"
+        },
+        "size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "version_info": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VersionInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "signature"
+      ]
+    },
+    "Finding": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EvidenceRef"
+          }
+        },
+        "evidence_class": {
+          "$ref": "#/$defs/EvidenceClass"
+        },
+        "explanation": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "rule_id": {
+          "type": "string"
+        },
+        "rule_version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source": {
+          "$ref": "#/$defs/RuleSource"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "rule_id",
+        "rule_version",
+        "source",
+        "category",
+        "severity",
+        "confidence",
+        "evidence_class",
+        "title",
+        "explanation",
+        "evidence"
+      ]
+    },
+    "HashSkip": {
+      "type": "string",
+      "enum": [
+        "too_large",
+        "access_denied",
+        "error"
+      ]
+    },
+    "IdentityBinding": {
+      "description": "Client-side identity signals. All self-reported; binding is decided by the backend\n(IP, in-game challenge, live screen — D20).",
+      "type": "object",
+      "properties": {
+        "challenge": {
+          "$ref": "#/$defs/ChallengeState"
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "steam": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SteamIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "challenge",
+        "limitations"
+      ]
+    },
+    "Inventory": {
+      "description": "Raw facts for manual review, limited to executable types and the N-day window (D14).",
+      "type": "object",
+      "properties": {
+        "amcache": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AmcacheEntry"
+          }
+        },
+        "bam": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BamEntry"
+          }
+        },
+        "cs2": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cs2Inventory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "defender": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DefenderInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeviceEntry"
+          }
+        },
+        "drivers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DriverEntry"
+          }
+        },
+        "eventlog": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EventLogEntry"
+          }
+        },
+        "prefetch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PrefetchEntry"
+          }
+        },
+        "probes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProbeResult"
+          }
+        },
+        "processes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProcessEntry"
+          }
+        },
+        "usn": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UsnEntry"
+          }
+        },
+        "usn_journals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UsnJournal"
+          }
+        }
+      },
+      "required": [
+        "processes",
+        "drivers",
+        "prefetch",
+        "bam",
+        "amcache",
+        "usn_journals",
+        "usn",
+        "eventlog",
+        "devices",
+        "probes"
+      ]
+    },
+    "OsInfo": {
+      "type": "object",
+      "properties": {
+        "arch": {
+          "type": "string"
+        },
+        "build": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "display_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "product": {
+          "type": "string"
+        },
+        "ubr": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "product",
+        "build",
+        "arch"
+      ]
+    },
+    "PrefetchEntry": {
+      "type": "object",
+      "properties": {
+        "executable": {
+          "type": "string"
+        },
+        "last_runs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "path_hash": {
+          "type": "string"
+        },
+        "referenced_executables": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "run_count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "executable",
+        "path_hash",
+        "run_count",
+        "last_runs",
+        "referenced_executables"
+      ]
+    },
+    "ProbeResult": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exists": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileMeta"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "probe_id": {
+          "type": "string"
+        },
+        "registry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RegistryResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "probe_id"
+      ]
+    },
+    "ProcessEntry": {
+      "type": "object",
+      "properties": {
+        "command_line": {
+          "description": "Only for `cs2.exe` and processes with an unsigned/invalid image (D28).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileMeta"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner_sid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pid": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ppid": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "session_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pid",
+        "name"
+      ]
+    },
+    "RegistryResult": {
+      "type": "object",
+      "properties": {
+        "last_write": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "value": {
+          "description": "Numbers as decimal strings; ≤ 1 KiB (D27).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value_type": {
+          "description": "`dword`, `qword`, `sz`, `expand_sz`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "RejectedRule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "reason"
+      ]
+    },
+    "RuleSource": {
+      "type": "string",
+      "enum": [
+        "builtin",
+        "backend"
+      ]
+    },
+    "RulesSummary": {
+      "type": "object",
+      "properties": {
+        "backend_ruleset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RulesetRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "builtin_version": {
+          "type": "string"
+        },
+        "rejected": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RejectedRule"
+          }
+        }
+      },
+      "required": [
+        "builtin_version",
+        "rejected"
+      ]
+    },
+    "RulesetRef": {
+      "description": "Identifies a ruleset and pins its exact content.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sha256": {
+          "description": "`sha256_hex(JCS(ruleset))`, fixed before consent (D25).",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "sha256"
+      ]
+    },
+    "SecurityState": {
+      "type": "object",
+      "properties": {
+        "hvci": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "kernel_debug": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "secure_boot": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "test_signing": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "vulnerable_driver_blocklist": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "Severity": {
+      "description": "How important a finding would be if true (DESIGN §10.3, D23).",
+      "type": "string",
+      "enum": [
+        "info",
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "SignatureInfo": {
+      "type": "object",
+      "properties": {
+        "issuer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/SignatureKind"
+        },
+        "signed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "signer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/SignatureStatus"
+        }
+      },
+      "required": [
+        "status",
+        "kind"
+      ]
+    },
+    "SignatureKind": {
+      "type": "string",
+      "enum": [
+        "embedded",
+        "catalog",
+        "none"
+      ]
+    },
+    "SignatureStatus": {
+      "type": "string",
+      "enum": [
+        "valid",
+        "unsigned",
+        "invalid",
+        "untrusted_root",
+        "expired",
+        "not_checked",
+        "error"
+      ]
+    },
+    "Stage": {
+      "description": "Scan stages as shown to the player and the admin (DESIGN §9.13).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "preparation",
+            "processes",
+            "game",
+            "kernel",
+            "history",
+            "devices",
+            "probes",
+            "analysis",
+            "upload"
+          ]
+        },
+        {
+          "description": "Report uploaded; the session stays open for the conversation with the admin.",
+          "type": "string",
+          "const": "awaiting_admin"
+        }
+      ]
+    },
+    "SteamAccount": {
+      "type": "object",
+      "properties": {
+        "last_login": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "most_recent": {
+          "type": "boolean"
+        },
+        "steamid64": {
+          "type": "string",
+          "pattern": "^[0-9]{17}$"
+        }
+      },
+      "required": [
+        "steamid64",
+        "most_recent"
+      ]
+    },
+    "SteamIdentity": {
+      "type": "object",
+      "properties": {
+        "active_steamid64": {
+          "description": "SteamID64 as a decimal string (64-bit).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{17}$"
+        },
+        "known_accounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SteamAccount"
+          }
+        },
+        "running_app_id": {
+          "description": "730 = CS2 running.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "known_accounts"
+      ]
+    },
+    "Timing": {
+      "type": "object",
+      "properties": {
+        "clock_skew_ms": {
+          "description": "`server_time − local clock`, applied to request signatures (DESIGN §12.4).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "finished_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "started_at",
+        "finished_at",
+        "duration_ms",
+        "clock_skew_ms"
+      ]
+    },
+    "UsnEntry": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reasons": {
+          "description": "e.g. `file_create`, `file_delete`, `rename_new_name`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "usn": {
+          "description": "64-bit, decimal string.",
+          "type": "string"
+        },
+        "volume": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "volume",
+        "usn",
+        "timestamp",
+        "path",
+        "reasons"
+      ]
+    },
+    "UsnJournal": {
+      "type": "object",
+      "properties": {
+        "journal_id": {
+          "description": "64-bit, decimal string.",
+          "type": "string"
+        },
+        "oldest_record_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "volume": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "volume",
+        "journal_id"
+      ]
+    },
+    "VersionInfo": {
+      "type": "object",
+      "properties": {
+        "company": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "original_filename": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "product": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}
