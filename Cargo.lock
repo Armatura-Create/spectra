@@ -2059,6 +2059,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "spectra-rules"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "spectra-protocol",
+ "thiserror",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

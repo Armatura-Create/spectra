@@ -1,0 +1,18 @@
+[package]
+name = "spectra-rules"
+description = "SPECTRA rule engine: evaluates declarative rulesets over a report's facts. Usable by backends for server-side matching (D26)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Reusable by any backend, open or closed, for server-side matching (D26, like D33).
+license = "Apache-2.0"
+repository.workspace = true
+
+[dependencies]
+regex.workspace = true
+serde_json.workspace = true
+spectra-protocol.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,205 @@
+use super::*;
+use serde_json::json;
+use spectra_protocol::common::Severity;
+
+fn example_report() -> Value {
+    serde_json::from_str(include_str!("../../../spec/examples/report.typical.json")).unwrap()
+}
+
+fn ruleset(rules: Value) -> Ruleset {
+    let (ruleset, _) =
+        Ruleset::parse(&json!({ "id": "t", "version": "1", "rules": rules })).unwrap();
+    ruleset
+}
+
+fn rule(id: &str, when: Value) -> Value {
+    json!({ "id": id, "version": 1, "title": id, "category": "test", "severity": "low",
+            "confidence": "low", "evidence_class": "indicator", "explanation": "x", "when": when })
+}
+
+fn ids(findings: &[Finding]) -> Vec<&str> {
+    findings.iter().map(|f| f.rule_id.as_str()).collect()
+}
+
+#[test]
+fn builtin_rules_compile_without_rejections() {
+    let builtin = builtin().unwrap();
+    assert_eq!(builtin.version, BUILTIN_VERSION);
+    let (_, rejected) = Engine::compile(&[(&builtin, RuleSource::Builtin)]);
+    assert!(rejected.is_empty(), "{rejected:?}");
+}
+
+#[test]
+fn builtin_rules_on_the_published_example() {
+    let builtin = builtin().unwrap();
+    let (engine, _) = Engine::compile(&[(&builtin, RuleSource::Builtin)]);
+    let findings = engine.evaluate(&example_report());
+    assert_eq!(ids(&findings), ["builtin/unsigned-module-in-cs2-dir"]);
+    let evidence = &findings[0].evidence[0];
+    assert_eq!(evidence.fact_ref, "inventory.cs2.files[0]");
+    assert!(
+        evidence.summary.ends_with("dxgi.dll"),
+        "{}",
+        evidence.summary
+    );
+    assert_eq!(findings[0].source, RuleSource::Builtin);
+}
+
+#[test]
+fn correlation_fires_only_when_both_indicators_are_present() {
+    let builtin = builtin().unwrap();
+    let (engine, _) = Engine::compile(&[(&builtin, RuleSource::Builtin)]);
+    let mut report = example_report();
+    report["inventory"]["cs2"]["launch_options"] = json!("-novid -insecure");
+    let findings = engine.evaluate(&report);
+    assert_eq!(
+        ids(&findings),
+        [
+            "builtin/cs2-insecure-launch",
+            "builtin/insecure-launch-with-unsigned-module",
+            "builtin/unsigned-module-in-cs2-dir"
+        ]
+    );
+    let combined = findings
+        .iter()
+        .find(|f| f.severity == Severity::Critical)
+        .unwrap();
+    let refs: Vec<_> = combined
+        .evidence
+        .iter()
+        .map(|e| e.fact_ref.as_str())
+        .collect();
+    assert_eq!(
+        refs,
+        ["inventory.cs2", "inventory.cs2.files[0]"],
+        "evidence of both inputs"
+    );
+}
+
+#[test]
+fn suppress_hides_matched_facts_from_report_rules() {
+    let builtin = builtin().unwrap();
+    let allow = ruleset(json!([{
+        "id": "allow-overlay", "version": 1, "title": "t", "category": "allow", "severity": "info",
+        "confidence": "high", "evidence_class": "observable", "explanation": "known overlay",
+        "effect": "suppress",
+        "when": { "match": { "fact": "inventory.cs2.files", "where": [ { "field": "path", "is": { "glob": "*\\dxgi.dll" } } ] } }
+    }]));
+    let (engine, rejected) = Engine::compile(&[
+        (&builtin, RuleSource::Builtin),
+        (&allow, RuleSource::Backend),
+    ]);
+    assert!(rejected.is_empty());
+    assert!(engine.evaluate(&example_report()).is_empty());
+}
+
+#[test]
+fn operators_and_missing_fields() {
+    let rules = ruleset(json!([
+        rule(
+            "not-any-unsigned-driver",
+            json!({ "not": { "match": { "fact": "inventory.drivers", "where": [ { "field": "name", "is": { "exists": true } } ] } } })
+        ),
+        rule(
+            "cmdline-missing",
+            json!({ "match": { "fact": "inventory.processes", "where": [ { "field": "command_line", "is": { "exists": false } } ] } })
+        ),
+        rule(
+            "pid-range",
+            json!({ "match": { "fact": "inventory.processes", "where": [ { "field": "pid", "is": { "range": { "min": 4000, "max": 5000 } } } ] } })
+        ),
+        rule(
+            "not-in",
+            json!({ "match": { "fact": "inventory.devices", "where": [ { "field": "class", "is": { "not_in": ["pci"] } } ] } })
+        ),
+        rule(
+            "eq-miss",
+            json!({ "match": { "fact": "environment.os", "where": [ { "field": "build", "is": { "eq": 1 } } ] } })
+        )
+    ]));
+    let (engine, rejected) = Engine::compile(&[(&rules, RuleSource::Backend)]);
+    assert!(rejected.is_empty(), "{rejected:?}");
+    let findings = engine.evaluate(&example_report());
+    // drivers is empty → `not` is true; cs2.exe has a command line → cmdline-missing false.
+    assert_eq!(
+        ids(&findings),
+        ["not-any-unsigned-driver", "not-in", "pid-range"]
+    );
+    assert!(findings[0].evidence.is_empty());
+}
+
+#[test]
+fn invalid_rules_are_rejected_with_reasons() {
+    let bad = ruleset(json!([
+        rule(
+            "unknown-collection",
+            json!({ "match": { "fact": "inventory.secrets", "where": [] } })
+        ),
+        rule(
+            "unknown-field",
+            json!({ "match": { "fact": "inventory.processes", "where": [ { "field": "image.signature.stauts", "is": { "eq": "x" } } ] } })
+        ),
+        rule(
+            "bad-regex",
+            json!({ "match": { "fact": "inventory.processes", "where": [ { "field": "name", "is": { "regex": "(" } } ] } })
+        ),
+        rule("dangling", json!({ "finding": "does-not-exist" })),
+        rule("cycle-a", json!({ "finding": "cycle-b" })),
+        rule("cycle-b", json!({ "finding": "cycle-a" })),
+        rule("depends-on-rejected", json!({ "finding": "bad-regex" })),
+        rule(
+            "ok",
+            json!({ "match": { "fact": "inventory.processes", "where": [] } })
+        )
+    ]));
+    let (engine, rejected) = Engine::compile(&[(&bad, RuleSource::Backend)]);
+    let rejected_ids: Vec<_> = rejected.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(
+        rejected_ids,
+        [
+            "bad-regex",
+            "cycle-a",
+            "cycle-b",
+            "dangling",
+            "depends-on-rejected",
+            "unknown-collection",
+            "unknown-field"
+        ]
+    );
+    assert!(rejected.iter().all(|r| !r.reason.is_empty()));
+    assert_eq!(ids(&engine.evaluate(&example_report())), ["ok"]);
+}
+
+#[test]
+fn suppress_rules_cannot_use_findings_and_ids_are_unique() {
+    let rules = ruleset(json!([
+        { "id": "s", "version": 1, "title": "t", "category": "c", "severity": "info", "confidence": "low",
+          "evidence_class": "indicator", "explanation": "x", "effect": "suppress", "when": { "finding": "x" } }
+    ]));
+    let builtin = builtin().unwrap();
+    let (_, rejected) = Engine::compile(&[
+        (&builtin, RuleSource::Builtin),
+        (&rules, RuleSource::Backend),
+        (&builtin, RuleSource::Backend),
+    ]);
+    assert!(rejected.iter().any(|r| r.id == "s"));
+    assert!(rejected.iter().any(|r| r.reason == "duplicate rule id"));
+}
+
+#[test]
+fn evaluation_is_deterministic_and_evidence_is_capped() {
+    let mut report = example_report();
+    let process = report["inventory"]["processes"][0].clone();
+    report["inventory"]["processes"] = Value::Array(vec![process; MAX_EVIDENCE + 10]);
+    let rules = ruleset(json!([rule(
+        "all-processes",
+        json!({ "match": { "fact": "inventory.processes", "where": [] } })
+    )]));
+    let (engine, _) = Engine::compile(&[(&rules, RuleSource::Backend)]);
+    let first = engine.evaluate(&report);
+    assert_eq!(first[0].evidence.len(), MAX_EVIDENCE);
+    assert_eq!(
+        serde_json::to_string(&first).unwrap(),
+        serde_json::to_string(&engine.evaluate(&report)).unwrap()
+    );
+}

@@ -1,0 +1,104 @@
+{
+  "id": "builtin",
+  "version": "2026.12.1",
+  "rules": [
+    {
+      "id": "builtin/elevated-with-another-account",
+      "version": 1,
+      "title": "Administrator rights were granted with another account",
+      "category": "identity",
+      "severity": "medium",
+      "confidence": "high",
+      "evidence_class": "observable",
+      "explanation": "UAC was approved with credentials of a different Windows account than the one running the desktop. The client read the player's profile explicitly, but the admin should know who approved the elevation.",
+      "when": { "match": { "fact": "environment.elevation", "where": [ { "field": "mode", "is": { "eq": "other_account" } } ] } }
+    },
+    {
+      "id": "builtin/test-signing-enabled",
+      "version": 1,
+      "title": "Test-signing mode is enabled",
+      "category": "kernel",
+      "severity": "high",
+      "confidence": "high",
+      "evidence_class": "indicator",
+      "explanation": "Test-signing lets Windows load drivers that are not signed by Microsoft. It is used by developers and by kernel cheats alike.",
+      "when": { "match": { "fact": "environment.security", "where": [ { "field": "test_signing", "is": { "eq": true } } ] } }
+    },
+    {
+      "id": "builtin/vulnerable-driver-blocklist-off",
+      "version": 1,
+      "title": "Vulnerable driver blocklist is disabled",
+      "category": "kernel",
+      "severity": "low",
+      "confidence": "high",
+      "evidence_class": "indicator",
+      "explanation": "Microsoft's blocklist of known-vulnerable drivers is off, which makes loading an exploitable driver (BYOVD) easier. Some systems have it off by default.",
+      "when": { "match": { "fact": "environment.security", "where": [ { "field": "vulnerable_driver_blocklist", "is": { "eq": false } } ] } }
+    },
+    {
+      "id": "builtin/secure-boot-off",
+      "version": 1,
+      "title": "Secure Boot is off",
+      "category": "kernel",
+      "severity": "info",
+      "confidence": "high",
+      "evidence_class": "indicator",
+      "explanation": "Secure Boot is disabled. Common on older or custom systems; it also removes a barrier for boot-level and kernel cheats.",
+      "when": { "match": { "fact": "environment.security", "where": [ { "field": "secure_boot", "is": { "eq": false } } ] } }
+    },
+    {
+      "id": "builtin/unsigned-module-in-cs2-dir",
+      "version": 1,
+      "title": "Unsigned executable module in the CS2 binary directories",
+      "category": "game_integrity",
+      "severity": "high",
+      "confidence": "medium",
+      "evidence_class": "observable",
+      "explanation": "An executable file without a valid signature sits next to the game's binaries. Game files are signed by Valve; DLL proxying (e.g. a fake dxgi.dll) is a common injection technique. Overlays and mods can also cause this.",
+      "when": { "match": { "fact": "inventory.cs2.files", "where": [ { "field": "signature.status", "is": { "in": ["unsigned", "invalid"] } } ] } }
+    },
+    {
+      "id": "builtin/cs2-insecure-launch",
+      "version": 1,
+      "title": "CS2 is configured or running with -insecure",
+      "category": "game_integrity",
+      "severity": "medium",
+      "confidence": "high",
+      "evidence_class": "observable",
+      "explanation": "The -insecure flag disables VAC for the game session. It has legitimate uses offline, but on a VAC-secured server check it is unusual.",
+      "when": {
+        "any": [
+          { "match": { "fact": "inventory.processes", "where": [
+            { "field": "name", "is": { "glob": "cs2.exe" } },
+            { "field": "command_line", "is": { "regex": "(?i)(^|\\s)-insecure(\\s|$)" } } ] } },
+          { "match": { "fact": "inventory.cs2", "where": [
+            { "field": "launch_options", "is": { "regex": "(?i)(^|\\s)-insecure(\\s|$)" } } ] } }
+        ]
+      }
+    },
+    {
+      "id": "builtin/unsigned-process-from-user-folder",
+      "version": 1,
+      "title": "Unsigned program running from a user folder",
+      "category": "processes",
+      "severity": "medium",
+      "confidence": "low",
+      "evidence_class": "heuristic",
+      "explanation": "A running program without a valid signature started from Downloads, Desktop, AppData or Temp. Loaders often run from there — so do many small legitimate tools.",
+      "when": { "match": { "fact": "inventory.processes", "where": [
+        { "field": "image.signature.status", "is": { "in": ["unsigned", "invalid"] } },
+        { "field": "image.path", "is": { "regex": "(?i)\\\\(users\\\\[^\\\\]+\\\\(appdata|downloads|desktop)|windows\\\\temp)\\\\" } } ] } }
+    },
+    {
+      "id": "builtin/insecure-launch-with-unsigned-module",
+      "version": 1,
+      "title": "-insecure together with an unsigned module next to CS2",
+      "category": "game_integrity",
+      "severity": "critical",
+      "confidence": "medium",
+      "evidence_class": "heuristic",
+      "explanation": "Both indicators at once: VAC disabled for the session and an unsigned module in the game directory. Each alone has innocent explanations; together they are a typical injection setup.",
+      "when": { "all": [ { "finding": "builtin/cs2-insecure-launch" }, { "finding": "builtin/unsigned-module-in-cs2-dir" } ] }
+    }
+  ]
+}

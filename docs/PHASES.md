@@ -150,7 +150,7 @@ flowchart LR
 
 **Цель.** Находки с провенансом и законченный отчёт.
 
-**Файлы.** `crates/spectra-rules/src/{lib.rs, model.rs, validate.rs, eval.rs, correlate.rs}`, `crates/spectra-rules/builtin/*.json`, `crates/spectra-collect/src/probes.rs`, `crates/spectra-core/src/report.rs`.
+**Файлы.** `crates/spectra-rules/src/{lib.rs, facts.rs, glob.rs, tests.rs}`, `crates/spectra-rules/builtin/meta.json`, `crates/spectra-collect/src/probes.rs`, `crates/spectra-core/src/report.rs`.
 
 **Функциональность.** Валидация правил (неизвестное → отклонить целиком, с записью в `rules.rejected`); операторы 10.2 на `regex` без backtracking; корреляция, топологический порядок, циклы; `suppress`-правила; выполнение проб (только точные пути, без wildcard/листинга; раскрытие переменных для профиля игрока; потолок 5000 / 120 с); режим «только пробы» без правил (DESIGN D26); встроенные мета-правила; детерминированная сортировка; JCS + подпись; «что отправлено» (данные для UI без severity/confidence).
 
