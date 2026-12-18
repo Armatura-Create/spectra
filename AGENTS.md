@@ -85,10 +85,10 @@
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo check --workspace --exclude mock-server --target x86_64-pc-windows-msvc
+cargo xwin check --workspace --all-targets --target x86_64-pc-windows-msvc
 ```
 
-Кросс-проверка под Windows с Mac работает только для crate **без C-кода**. ring (TLS) компилирует C, а для этого нужен MSVC SDK, которого на Mac нет. Поэтому crate с TLS (`mock-server`, позже `spectra-core`, `spectra-app`) исключаются из этой команды и проверяются только нативной сборкой на Windows. `spectra-collect` (windows-rs, чистый Rust) обязан проходить кросс-проверку.
+Кросс-проверка под Windows на Mac идёт через `cargo-xwin` (нужен C-код ring): `brew install llvm`, `cargo install --locked cargo-xwin`, PATH: `/opt/homebrew/opt/llvm/bin:$HOME/.cargo/bin`. MSVC CRT/SDK скачиваются в кэш при первом запуске (лицензию Microsoft владелец принял). Это проверка компиляции, не запуск.
 
 ### Текущее состояние (обновлять в конце каждой фазы)
 
@@ -108,7 +108,8 @@ cargo check --workspace --exclude mock-server --target x86_64-pc-windows-msvc
 
 ## 9. Git
 
-- Репозиторий **только локальный**. Не добавлять remote, не пушить, не создавать PR, пока владелец явно не скажет.
+- Remote: `origin` = `git@github.com:Armatura-Create/spectra.git`. Владелец разрешил пушить туда (2026-12-18). Пушить только после зелёных проверок из §7; force-push и переписывание опубликованной истории — только с явного согласия владельца. PR не создавать без просьбы.
+- Лицензия нового crate указывается явно в его `Cargo.toml`: клиентские — `GPL-3.0-only`, части контракта — `Apache-2.0` (D19, D33).
 - Коммиты — по завершённым логическим шагам, Conventional Commits (`feat(protocol): …`, `docs: …`).
 - Не коммитить: `target/`, `node_modules/`, логи, отчёты сканов, любые данные с реальных машин.
 

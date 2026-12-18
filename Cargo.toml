@@ -6,8 +6,8 @@ members = ["crates/spectra-protocol", "mock-server"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
-license = "GPL-3.0-only"
-repository = "https://example.invalid/spectra" # set when the public repository exists
+repository = "https://github.com/Armatura-Create/spectra"
+# No workspace-wide license: client crates declare GPL-3.0-only, contract crates Apache-2.0 (D19, D33).
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query", "original-uri"] }
