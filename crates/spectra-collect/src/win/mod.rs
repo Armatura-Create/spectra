@@ -17,6 +17,7 @@ pub mod process;
 pub mod signature;
 
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 /// A handle we opened and must close.
 pub(crate) struct OwnedHandle(pub(crate) HANDLE);
@@ -29,6 +30,14 @@ impl Drop for OwnedHandle {
             let _ = unsafe { CloseHandle(self.0) };
         }
     }
+}
+
+/// The ONLY way this crate opens another process: `PROCESS_QUERY_LIMITED_INFORMATION`,
+/// nothing else (D12, D23). Guarded by `tests::only_limited_process_access`.
+pub(crate) fn open_limited(pid: u32) -> Option<OwnedHandle> {
+    // SAFETY: plain call with a PID; on success we own the returned handle.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    Some(OwnedHandle(handle))
 }
 
 /// FILETIME (100 ns ticks since 1601) → RFC 3339; `None` for zero.

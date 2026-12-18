@@ -20,6 +20,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 Из **повышенного** терминала (как будет работать клиент, D11):
 
 ```powershell
+cargo test -p spectra-collect          # включая tests/windows.rs
 cargo run -p spectra-collect --example dump > dump.json
 ```
 
@@ -29,6 +30,7 @@ cargo run -p spectra-collect --example dump > dump.json
 | 2 | `os.security` | `secure_boot` совпадает с `msinfo32` («Состояние безопасной загрузки»). |
 | 3 | `elevation.value.mode` | `same_account`, если UAC подтверждён своим паролем. |
 | 4 | **UAC под чужим аккаунтом**: войти обычным пользователем, запустить терминал «от имени администратора» с паролем админа, повторить dump | `mode = other_account`, `interactive_sid` ≠ `process_sid`, Steam-данные — **игрока**, а не админа. |
+| 4a | Если в п. 4 SID игрока не определился или определился неверно | Игрок сейчас определяется как владелец первого `explorer.exe` в сессии. Сообщить, тогда переходим на владельца окна оболочки (`GetShellWindow`). |
 | 5 | `steam.value.active_steamid64` | Совпадает с SteamID64 профиля (steamid.io) при запущенном Steam; `null`, если Steam не залогинен. |
 | 6 | `steam.value.running_app_id` | `730` при запущенной CS2, иначе `null`. |
 | 7 | `steam.value.known_accounts` | Нет имён аккаунтов и ников — только SteamID64 и время. |

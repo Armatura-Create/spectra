@@ -16,8 +16,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
+    GetProcessTimes, PROCESS_NAME_WIN32, QueryFullProcessImageNameW,
 };
 use windows::core::PWSTR;
 
@@ -160,10 +159,8 @@ pub fn processes() -> Collected<Vec<ProcessEntry>> {
             owner_sid: None,
             command_line: None,
         };
-        // SAFETY: minimal access right only (D12, D23).
-        match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
-            Ok(handle) => {
-                let handle = OwnedHandle(handle);
+        match super::open_limited(pid) {
+            Some(handle) => {
                 entry.started_at = start_time(handle.0);
                 entry.owner_sid = super::identity::token_user_sid(handle.0).ok();
                 if let Some(path) = image_path(handle.0) {
@@ -171,14 +168,18 @@ pub fn processes() -> Collected<Vec<ProcessEntry>> {
                         .entry(path.clone())
                         .or_insert_with(|| files::file_meta(path.as_ref()))
                         .clone();
-                    let unsigned = meta.signature.status != SignatureStatus::Valid;
+                    // D28: only a *verified* bad signature counts (not errors or unreadable files).
+                    let unsigned = matches!(
+                        meta.signature.status,
+                        SignatureStatus::Unsigned | SignatureStatus::Invalid
+                    );
                     if name.eq_ignore_ascii_case("cs2.exe") || unsigned {
                         entry.command_line = command_line(handle.0);
                     }
                     entry.image = Some(meta);
                 }
             }
-            Err(_) => unopened += 1, // protected/system processes
+            None => unopened += 1, // protected/system processes
         }
         entries.push(entry);
     }
@@ -186,9 +187,9 @@ pub fn processes() -> Collected<Vec<ProcessEntry>> {
 
     let mut collected = Collected::completed(entries);
     if unopened > 0 {
-        collected.limitations.push(format!(
-            "{unopened}_processes_not_openable_with_limited_access"
-        ));
+        collected
+            .limitations
+            .push("some_processes_not_openable_with_limited_access".into());
     }
     collected
         .limitations

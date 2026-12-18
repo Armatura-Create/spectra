@@ -87,6 +87,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo clippy --workspace -- -D warnings          # shipping config: без dev-ca
 cargo test --workspace --all-features
 cargo xwin check --workspace --all-targets --all-features --target x86_64-pc-windows-msvc
+cargo xwin clippy -p spectra-collect --all-targets --target x86_64-pc-windows-msvc -- -D warnings
 ```
 
 Кросс-проверка под Windows на Mac идёт через `cargo-xwin` (нужен C-код ring): `brew install llvm`, `cargo install --locked cargo-xwin`, PATH: `/opt/homebrew/opt/llvm/bin:$HOME/.cargo/bin`. MSVC CRT/SDK скачиваются в кэш при первом запуске (лицензию Microsoft владелец принял). Это проверка компиляции, не запуск.
@@ -101,7 +102,7 @@ cargo xwin check --workspace --all-targets --all-features --target x86_64-pc-win
 - Профиль release не должен ставить `panic = "abort"`: перехват паник проверок держится на unwind.
 - Для P7: tokio при завершении ждёт запущенные `spawn_blocking`, поэтому зависший сборщик может не дать приложению выйти. Рантайм приложения нужно гасить через `shutdown_timeout`.
 - Клиент не следует HTTP-редиректам, ограничивает ответы 4 МиБ, подписывает по монотонно отсчитанному `server_time` и не ретраит отказ TLS-сертификата. Всё это покрыто E2E-тестами, не ослаблять.
-- **P4 — написан, НЕ запускался на Windows.** `crates/spectra-collect`: VDF-парсер, Steam (SteamID, loginusers без имён, библиотеки, манифест, launch options), CS2 (поиск, исполняемые файлы игры, cfg с лимитами, демо), FileMeta с ограниченным SHA-256. В `win/`: ОС и безопасность из реестра, режим повышения и SID игрока (владелец explorer.exe), Steam из `HKU\<SID игрока>`, мониторы, процессы (только `QUERY_LIMITED`, cmdline по D28), Authenticode embedded+catalog с подписантом, version info. На Mac: 11 тестов на платформонезависимую часть, Windows-часть проходит `xwin check` и `xwin clippy`. Чек-лист запуска — `docs/WINDOWS_TESTING.md`. Подключения сборщиков к `spectra-core::scan` ещё нет — это задача P6/P7.
+- **P4 — написан, НЕ запускался на Windows.** `crates/spectra-collect`: VDF-парсер, Steam (SteamID, loginusers без имён, библиотеки, манифест, launch options), CS2 (поиск, исполняемые файлы игры, cfg с лимитами, демо), FileMeta с ограниченным SHA-256. В `win/`: ОС и безопасность из реестра, режим повышения и SID игрока (владелец explorer.exe), Steam из `HKU\<SID игрока>`, мониторы, процессы (только `QUERY_LIMITED`, cmdline по D28), Authenticode embedded+catalog с подписантом, version info. На Mac: 11 тестов на платформонезависимую часть, Windows-часть проходит `xwin check` и `xwin clippy`. Чек-лист запуска — `docs/WINDOWS_TESTING.md`. Подключения сборщиков к `spectra-core::scan` ещё нет: я перенёс его из P4 в P6/P7, это решение архитектора. Тесты-сторожа (`tests/guards.rs`, на любой ОС) следят, чтобы процессы открывались только через `win::open_limited` с `QUERY_LIMITED`, а `unsafe` был только в `win/`. `tests/windows.rs` запускается только на Windows. Не собраны (перенесено в P5): test-signing, kernel debug, аптайм.
 - **Следующее:** прогнать `docs/WINDOWS_TESTING.md` на Windows (P4 + P0); на Mac можно продолжать P5 (вслепую, как P4) или P6 (движок правил, чистый Rust).
 - На Windows ещё ничего не запускалось. Спайк P0 не начат (нужна Windows-машина).
 

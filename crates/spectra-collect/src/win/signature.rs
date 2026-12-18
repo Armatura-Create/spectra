@@ -41,6 +41,10 @@ const MAX_NAME_CHARS: usize = 256;
 type SignerNames = (Option<String>, Option<String>);
 
 pub fn verify(path: &Path) -> SignatureInfo {
+    // "Unsigned" must mean *verified* unsigned: a file we cannot read is not checked.
+    if std::fs::File::open(path).is_err() {
+        return info(SignatureStatus::NotChecked, SignatureKind::None, None);
+    }
     let path_w = wide(&path.to_string_lossy());
     let mut file_info = WINTRUST_FILE_INFO {
         cbStruct: size_u32::<WINTRUST_FILE_INFO>(),
@@ -184,15 +188,18 @@ unsafe fn cert_name(cert: *const CERT_CONTEXT, flags: u32) -> Option<String> {
 fn catalog(path: &Path, path_w: &[u16]) -> Option<SignatureInfo> {
     let file = std::fs::File::open(path).ok()?;
     let file_handle = HANDLE(file.as_raw_handle());
-    let mut admin = 0isize;
-    // SAFETY: valid out pointer; SHA-256 catalogs (modern Windows).
-    unsafe {
-        CryptCATAdminAcquireContext2(&mut admin, None, BCRYPT_SHA256_ALGORITHM, None, None).ok()?
-    };
-    let result = catalog_with_admin(admin, file_handle, path_w);
-    // SAFETY: releases the context acquired above exactly once.
-    let _ = unsafe { CryptCATAdminReleaseContext(admin, 0) };
-    result
+    // SHA-256 catalogs first (modern Windows), then SHA-1 (older/third-party catalogs).
+    [BCRYPT_SHA256_ALGORITHM, PCWSTR::null()]
+        .into_iter()
+        .find_map(|algorithm| {
+            let mut admin = 0isize;
+            // SAFETY: valid out pointer; a null algorithm selects SHA-1.
+            unsafe { CryptCATAdminAcquireContext2(&mut admin, None, algorithm, None, None).ok()? };
+            let result = catalog_with_admin(admin, file_handle, path_w);
+            // SAFETY: releases the context acquired above exactly once.
+            let _ = unsafe { CryptCATAdminReleaseContext(admin, 0) };
+            result
+        })
 }
 
 fn catalog_with_admin(admin: isize, file: HANDLE, path_w: &[u16]) -> Option<SignatureInfo> {

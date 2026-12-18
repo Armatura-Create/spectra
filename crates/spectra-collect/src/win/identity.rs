@@ -13,10 +13,7 @@ use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken,
-    PROCESS_QUERY_LIMITED_INFORMATION,
-};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcessToken};
 use windows::core::PWSTR;
 use windows_registry::{CURRENT_USER, USERS};
 
@@ -110,10 +107,7 @@ fn interactive_user_sid() -> Option<String> {
             if process_session != session {
                 return None;
             }
-            // SAFETY: minimal access right only (D23).
-            let handle = OwnedHandle(unsafe {
-                OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?
-            });
+            let handle = super::open_limited(pid)?;
             token_user_sid(handle.0).ok()
         })
 }
@@ -141,7 +135,9 @@ pub fn steam(player_sid: Option<&str>) -> Collected<(Option<SteamIdentity>, Opti
     let running_app_id = key.get_u32("RunningAppID").ok().filter(|&id| id != 0);
     let known_accounts = steam_root
         .as_ref()
-        .and_then(|root| read_limited(&root.join(r"config\loginusers.vdf"), 1024 * 1024).ok())
+        .and_then(|root| {
+            read_limited(&root.join("config").join("loginusers.vdf"), 1024 * 1024).ok()
+        })
         .map(|(text, _)| steam::parse_login_users(&text))
         .unwrap_or_default();
 
