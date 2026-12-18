@@ -2011,6 +2011,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "spectra-core"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "getrandom 0.4.4",
+ "mock-server",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "spectra-protocol",
+ "thiserror",
+ "time",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "spectra-protocol"
 version = "0.1.0"
 dependencies = [

@@ -83,9 +83,9 @@
 
 ```bash
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo xwin check --workspace --all-targets --target x86_64-pc-windows-msvc
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo xwin check --workspace --all-targets --all-features --target x86_64-pc-windows-msvc
 ```
 
 Кросс-проверка под Windows на Mac идёт через `cargo-xwin` (нужен C-код ring): `brew install llvm`, `cargo install --locked cargo-xwin`, PATH: `/opt/homebrew/opt/llvm/bin:$HOME/.cargo/bin`. MSVC CRT/SDK скачиваются в кэш при первом запуске (лицензию Microsoft владелец принял). Это проверка компиляции, не запуск.
@@ -96,7 +96,9 @@ cargo xwin check --workspace --all-targets --target x86_64-pc-windows-msvc
 - Известные дыры P1: словарь фактов/полей правил и id встроенных правил не специфицированы до P6 (сейчас надёжен только режим «только пробы»); `openapi.yaml` проверен только как YAML, не линтером OpenAPI; CI ещё нет — проверки запускаются локально.
 - **P2 — готово (ждёт ревью владельца).** `mock-server/`: весь контракт на axum + TLS (rustls/ring, CA генерируется при старте), проверка подписей/nonce/окна времени, согласие при claim, идемпотентный отчёт, SSE с replay, чат, `/mock/*` для управления сессиями и событиями. 16 HTTP-тестов воспроизводят каждый код ошибки. Не эмулируется: медиа, автоматические `session_expiring`/`session_ended` по таймеру и потеря heartbeat — в тестах P3 их нужно присылать через `/mock`. На Windows mock-server ещё не собирался. Запуск: `cargo run -p mock-server -- --rules --chat` (CA пишется в `mock-server-data/mock-ca.pem`). Медиа (WHIP/WHEP) не эмулируются — в P8 нужен MediaMTX.
 - TLS: rustls + aws-lc-rs везде (D34), ring в дереве быть не должно (`cargo tree | grep ' ring v'` пусто).
-- **Следующая фаза — P3 (ядро сессии `spectra-core`).** P0 (спайк) — только на Windows.
+- **P3 — готово (ждёт ревью владельца).** `crates/spectra-core` (GPL-3.0): `ApiClient` (подписи, смещение по `server_time`, problem+json, dev-CA только с feature `dev-ca`), `retry` (backoff+jitter до дедлайна, ошибки TLS-сертификата не ретраятся), `session` (resolve → claim с проверкой согласия → `ActiveSession`: heartbeat, SSE с переподключением и `Last-Event-ID`, идемпотентная загрузка отчёта, чат, end), `sse` (парсер), `scan` (проверки на blocking-потоках с таймаутом и перехватом паник, бюджет времени), `report` (сборка, подпись, gzip). E2E против mock: 7 сценариев; `examples/headless.rs` — весь поток в консоли (`--i-am-testing`).
+- Профиль release не должен ставить `panic = "abort"`: перехват паник проверок держится на unwind.
+- **Следующая фаза — P4 (сбор I, Windows).** Код пишется и проверяется `cargo xwin check` на Mac, запускается только на Windows. P0 (спайк) — только на Windows.
 - На Windows ещё ничего не запускалось. Спайк P0 не начат (нужна Windows-машина).
 
 ## 8. Тесты

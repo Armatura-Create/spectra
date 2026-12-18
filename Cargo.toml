@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/spectra-protocol", "mock-server"]
+members = ["crates/spectra-core", "crates/spectra-protocol", "mock-server"]
 
 [workspace.package]
 version = "0.1.0"
@@ -44,6 +44,7 @@ unwrap_used = "deny"
 expect_used = "deny"
 
 [profile.release]
+# Keep unwinding: the scan isolates panicking checks (spectra-core::scan). No panic = "abort".
 lto = true
 codegen-units = 1
 strip = true

@@ -1,0 +1,42 @@
+[package]
+name = "spectra-core"
+description = "SPECTRA client core: session lifecycle, signed API client, retries, control channel, scan orchestration, report upload."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-only"
+repository.workspace = true
+publish = false
+
+[features]
+# Trust a development CA (the mock server's) instead of the OS roots.
+# MUST NOT be enabled in release builds (NFR-08); CI checks this in P9.
+dev-ca = []
+
+[dependencies]
+flate2.workspace = true
+getrandom.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+spectra-protocol.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+mock-server = { path = "../../mock-server" }
+tokio = { workspace = true, features = ["test-util"] }
+
+[[test]]
+name = "e2e"
+required-features = ["dev-ca"]
+
+[[example]]
+name = "headless"
+required-features = ["dev-ca"]
+
+[lints]
+workspace = true

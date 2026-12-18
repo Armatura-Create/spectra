@@ -93,7 +93,7 @@ flowchart LR
 
 **Цель.** Полный жизненный цикл сессии на пустом отчёте.
 
-**Файлы.** `crates/spectra-core/src/{session.rs, api.rs, sse.rs, retry.rs, scan.rs (каркас), report.rs, lib.rs}`; headless dev-бинарь `crates/spectra-core/examples/headless.rs`.
+**Файлы.** `crates/spectra-core/src/{lib.rs, api.rs, error.rs, session.rs, sse.rs, retry.rs, scan.rs, report.rs}`, `tests/e2e.rs` (feature `dev-ca`), headless dev-клиент `examples/headless.rs`.
 
 **Функциональность.** Машина состояний 8.1; источник сессии; discovery с проверкой same-origin `api_base`; claim с эфемерным ключом (`zeroize`); подписанный HTTP-клиент; ретраи 12.5; SSE с переподключением и `Last-Event-ID`; heartbeat `/state`; сборка, подпись и загрузка отчёта; `/end`. Каркас оркестратора проверок: таймауты, перехват паники → `failed`.
 
