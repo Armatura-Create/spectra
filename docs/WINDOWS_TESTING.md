@@ -36,7 +36,7 @@ cargo run -p spectra-collect --example dump > dump.json
 | 7 | `steam.value.known_accounts` | Нет имён аккаунтов и ников — только SteamID64 и время. |
 | 8 | `cs2.value.install_path`, `build_id` | Совпадают с библиотекой Steam и `appmanifest_730.acf`. |
 | 9 | `cs2.value.files` | `cs2.exe` и DLL из `game\bin\win64`; у файлов Valve `signature.status = valid`, `kind = embedded`, `signer` ≈ «Valve». |
-| 10 | `cs2.value.configs` | `.cfg` из `game\csgo\cfg` и `userdata\<id>\730\local\cfg`; содержимое ≤ 64 КБ. |
+| 10 | `cs2.value.configs` | `.cfg` из `game\csgo\cfg` и `userdata\<id активного аккаунта>\730\local\cfg` (D36); содержимое ≤ 64 КБ; значения `*password*` заменены на `"[redacted]"` (D35). |
 | 11 | `processes.value` | Есть `cs2.exe` (если запущена) с `command_line`; у подписанных процессов `command_line = null` (D28). |
 | 12 | Системные бинарники (`C:\Windows\System32\notepad.exe` и т.п. в `processes`) | `signature.status = valid`, `kind = catalog` — **проверка каталожных подписей**. Если `unsigned` — баг в `win/signature.rs`. |
 | 13 | `processes.check.limitations` | Есть `N_processes_not_openable_with_limited_access` (защищённые процессы) — это нормально. |

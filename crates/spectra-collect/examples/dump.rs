@@ -31,16 +31,6 @@ fn main() {
     let steam_identity = identity::steam(player_sid.as_deref());
     let (steam_value, steam_root) = &steam_identity.value;
 
-    let account_ids: Vec<u32> = steam_value
-        .iter()
-        .flat_map(|s| s.known_accounts.iter())
-        .filter_map(|a| {
-            a.steamid64
-                .parse()
-                .ok()
-                .and_then(steam::account_id_from_steamid64)
-        })
-        .collect();
     let cs2 = steam_root.as_ref().and_then(|root| {
         let location = cs2::locate(root)?;
         let active = steam_value
@@ -49,7 +39,7 @@ fn main() {
             .and_then(|id| id.parse().ok())
             .and_then(steam::account_id_from_steamid64);
         let options = active.and_then(|id| cs2::launch_options(root, id));
-        Some(cs2::inventory(root, &location, &account_ids, options))
+        Some(cs2::inventory(root, &location, active, options))
     });
     let processes = process::processes();
 
