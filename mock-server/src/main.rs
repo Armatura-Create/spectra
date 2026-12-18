@@ -33,9 +33,12 @@ struct Args {
     /// Session lookups per IP per minute.
     #[arg(long, default_value_t = 30)]
     lookups_per_minute: usize,
-    /// Seconds until the startup session expires.
+    /// Seconds the startup session's one-time code can be claimed.
+    #[arg(long, default_value_t = 600)]
+    code_ttl: u32,
+    /// Session length after claim, seconds (`max_duration_s`).
     #[arg(long, default_value_t = 3600)]
-    expire_after: u32,
+    max_duration: u32,
     /// WHIP/WHEP server origin (e.g. a local MediaMTX), enables --live-media.
     #[arg(long)]
     media_origin: Option<String>,
@@ -75,7 +78,8 @@ async fn main() -> Result<(), BoxError> {
             chat: args.chat,
         },
         inventory_window_days: None,
-        ttl_s: Some(args.expire_after),
+        code_ttl_s: Some(args.code_ttl),
+        max_duration_s: Some(args.max_duration),
     })?;
 
     println!(

@@ -77,7 +77,7 @@ flowchart LR
 
 **Цель.** Эталонная исполняемая реализация контракта для тестов клиента (не продакшн).
 
-**Файлы.** `mock-server/src/{main.rs, routes.rs, sse.rs, state.rs, scenarios.rs}`.
+**Файлы.** `mock-server/src/{lib.rs, main.rs, api.rs (контракт + SSE), auth.rs (подписи, problem), admin.rs (`/mock/*`), state.rs, tls.rs}`, `mock-server/tests/contract.rs`.
 
 **Функциональность.** Discovery, session info, claim (одноразовость), проверка подписи + nonce + окна времени, `/state`, `/report` (идемпотентность, 409, 413), `/end`, `/chat`, SSE с командами из CLI/HTTP-ручки (`admin_joined`, `request_monitor_switch`, `chat_message`, `session_expiring`, `session_ended`…). Сценарии через флаги: `--expire-after`, `--flaky-5xx 0.3`, `--protocol 2.0`. Сохраняет принятые отчёты в каталог для инспекции. Работает **только по TLS**: при старте генерирует тестовый CA и сертификат `localhost` (`rcgen`), путь к CA печатает для клиента со сборкой `dev-ca` (NFR-08). Rate limit на `GET /sessions/{code}`. Медиа — не эмулирует (в dev используется MediaMTX).
 

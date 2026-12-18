@@ -31,6 +31,7 @@ use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 use crate::auth::{ApiError, ApiResult, bearer_matches, invalid, verify_signed};
 use crate::state::{
     AppState, Claimed, Session, StoredReport, now_unix, random_bytes, random_token, random_unit,
+    rfc3339,
 };
 
 type St = State<Arc<AppState>>;
@@ -186,13 +187,14 @@ async fn claim(
     check_consent(&request, session)?;
 
     let session_id = format!("s_{}", sha256_hex(&random_bytes::<16>())[..16].to_owned());
+    let session_expires = now_unix() + i64::from(session.info.max_duration_s);
     let token = random_token("st");
     let info = &session.info;
     let response = ClaimResponse {
         session_id: session_id.clone(),
         session_token: token.clone(),
         server_time: now_unix(),
-        expires_at: info.expires_at.clone(),
+        expires_at: rfc3339(session_expires),
         control_url: format!("{}v1/sessions/{session_id}/events", st.api_base),
         capabilities: info.capabilities,
         media: info.media_origin.as_ref().map(|origin| MediaConfig {
@@ -211,6 +213,7 @@ async fn claim(
     };
     session.claimed = Some(Claimed {
         session_id: session_id.clone(),
+        expires_unix: session_expires,
         token,
         key,
         nonces: std::mem::take(&mut session.claim_nonces),

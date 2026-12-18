@@ -63,12 +63,12 @@ Backend requirements:
 
 - `api_base` MUST be `https`, MUST have the **same origin** as the session, and MUST end with `/`. Endpoint paths are relative to it. Otherwise the client refuses: the origin is what the player consented to.
 - `protocol_versions` lists the `MAJOR.MINOR` versions you speak. The client requires the same MAJOR. A MINOR only adds optional fields, events and capabilities. Both sides MUST ignore unknown fields in messages they receive. Rulesets are the exception (§8).
-- Every request carries `Spectra-Protocol: 1.0` and `User-Agent: SPECTRA/<version>`.
+- Every request carries `Spectra-Protocol: 1.0` and `User-Agent: SPECTRA/<version>`. Answer 400 `invalid_request` if an API request lacks the header, and 426 `protocol_unsupported` if its MAJOR is not one you speak.
 
 ## 5. Pre-consent info and claim
 
 `GET {api}v1/sessions/{code}` → [`session-info`](schemas/session-info.schema.json) ([example](examples/session-info.full.json)).
-It contains everything the player agrees to: community, admin, `capabilities`, `media_origin`, `probe_count`, `ruleset` (id, version, **sha256**), the inventory window and the time limit, plus `server_time`. It has no secrets. You MUST rate-limit this endpoint per IP.
+It contains everything the player agrees to. Its `expires_at` is the **claim deadline of the one-time code** (keep it short, e.g. 10 minutes); `max_duration_s` is how long the session lasts **after** claim. Once the code is claimed, this endpoint answers 409 `session_consumed`. The info contains community, admin, `capabilities`, `media_origin`, `probe_count`, `ruleset` (id, version, **sha256**), the inventory window and the time limit, plus `server_time`. It has no secrets. You MUST rate-limit this endpoint per IP.
 
 `POST {api}v1/sessions/{code}/claim` with [`claim-request`](schemas/claim-request.schema.json):
 
@@ -76,7 +76,7 @@ It contains everything the player agrees to: community, admin, `capabilities`, `
 - `consent` repeats what the player saw. You MUST reject the claim (400) if `capabilities`, `ruleset_sha256`, `media_origin` or `probe_count` differ from your session info.
 - The code is **single use**: claim it atomically. A repeated claim returns 409 `session_consumed`.
 - `probe_count` MUST equal the number of probes in the ruleset you return. The player consents to that number, and the client checks it against the pinned ruleset.
-- The response is [`claim-response`](schemas/claim-response.schema.json): `session_token`, `server_time`, `control_url`, `media` (if `live_media`), the full `ruleset`, and `challenge` (if `identity_challenge`). The client aborts with `end{reason:"consent_mismatch"}` if anything differs from session info, including the ruleset hash (§8).
+- The response is [`claim-response`](schemas/claim-response.schema.json). Its `expires_at` is claim time + `max_duration_s`. It contains `session_token`, `server_time`, `control_url`, `media` (if `live_media`), the full `ruleset`, and `challenge` (if `identity_challenge`). The client aborts with `end{reason:"consent_mismatch"}` if anything differs from session info, including the ruleset hash (§8).
 
 ## 6. Request signatures
 
@@ -99,11 +99,13 @@ payload = METHOD "\n" PATH_AND_QUERY "\n" TIMESTAMP "\n" NONCE "\n" hex(SHA-256(
 
 - `POST …/state` ([schema](schemas/state-update.schema.json)): stage, status and percent, monitor count, media state. Sent on every stage change and at least every 15 s as a heartbeat. Treat 60 s of silence as "connection lost".
 - `PUT …/report`, `Content-Encoding: gzip`, `Idempotency-Key: <report.report_id>`, body = [`report-envelope`](schemas/report-envelope.schema.json) wrapping a [`report`](schemas/report.schema.json):
+  - `report.session_id` MUST equal the session and the `Idempotency-Key` MUST equal `report.report_id`, otherwise 400 `invalid_request`.
   - Verify: `envelope == "spectra.report-envelope/1"`, `alg == "Ed25519"`, `canonicalization == "JCS-RFC8785"`, `public_key` equals the key registered at claim, and the signature verifies over **JCS (RFC 8785) of `report`**. Re-serializing the JSON does not break the signature. Test with [`examples/report-envelope.test-vector.json`](examples/report-envelope.test-vector.json), signed with the public test key from §6.
   - Responses: 201 stored; 200 same `report_id` with identical content; 409 `report_conflict` if a different report exists for the session; 413 `report_too_large` above your limit, which MUST be at least 20 MiB compressed.
   - Numbers in reports are safe integers only (±(2^53−1)). 64-bit values (USN, registry QWORD, SteamID64) are decimal strings. There are no floats.
   - Reading the report: a check with `status: "completed"` and no findings is clean **within its stated limitations**. `partial`, `failed`, `unavailable` and `skipped` are never clean. `findings[].evidence[].ref` points into `inventory`. The client never computes an overall verdict, and you SHOULD NOT present one as automatic.
 - `POST …/end` ([schema](schemas/end-request.schema.json)): the player pressed "End check", or the client hit a fatal problem. Show the admin the stage at which it happened.
+- After the session has ended (either side) or passed its `expires_at`, answer every session request with 410 `session_expired`.
 - `POST …/chat` ([schema](schemas/player-chat-message.schema.json)), only with the `chat` capability: deduplicate by `client_msg_id`, max 1000 characters.
 
 ## 8. Rulesets and probes
@@ -133,7 +135,7 @@ payload = METHOD "\n" PATH_AND_QUERY "\n" TIMESTAMP "\n" NONCE "\n" hex(SHA-256(
 | `session_ended` | End of session; the client cleans up and exits |
 | `ping` | Keep-alive, at least every 30 s |
 
-The client ignores unknown event names and reconnects with `Last-Event-ID`.
+The client ignores unknown event names and reconnects with `Last-Event-ID`. Every (re)connection is a new signed GET with a fresh timestamp and nonce, so a stock browser `EventSource` with automatic reconnects is not a valid client. On reconnect, replay the events with `id` greater than `Last-Event-ID`.
 
 ## 10. Live media (capability `live_media`)
 

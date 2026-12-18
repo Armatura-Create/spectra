@@ -339,13 +339,40 @@ async fn session_expired() {
     let session = h
         .server
         .create_session(SessionSpec {
-            ttl_s: Some(0),
+            code_ttl_s: Some(0),
             ..Default::default()
         })
         .unwrap();
     let mut p = Player::new(&h, SCAN_ONLY).await;
     p.code = session.code;
     assert_problem(p.info().await, StatusCode::GONE, "session_expired").await;
+}
+
+/// The code deadline and the session deadline are independent (PROTOCOL §5).
+#[tokio::test]
+async fn claimed_session_outlives_its_code_and_ends_on_its_own_deadline() {
+    let h = harness(Config::default()).await;
+    let state = || serde_json::json!({"stage": "history", "stage_status": "running", "percent": 1});
+    for (code_ttl, duration, expect) in [(1, 60, StatusCode::NO_CONTENT), (60, 1, StatusCode::GONE)]
+    {
+        let session = h
+            .server
+            .create_session(SessionSpec {
+                code_ttl_s: Some(code_ttl),
+                max_duration_s: Some(duration),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut p = Player::new(&h, SCAN_ONLY).await;
+        p.code = session.code;
+        let p = p.claimed().await;
+        tokio::time::sleep(Duration::from_millis(2100)).await;
+        assert_eq!(
+            p.post_json("state", state()).await.status(),
+            expect,
+            "code_ttl={code_ttl} duration={duration}"
+        );
+    }
 }
 
 #[tokio::test]

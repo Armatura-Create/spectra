@@ -15,7 +15,7 @@ axum-server = { version = "0.9", default-features = false, features = ["tls-rust
 clap = { version = "4", features = ["derive"] }
 flate2 = "1"
 rcgen = "0.14"
-# TLS: rustls with the ring provider everywhere (no aws-lc: avoids cmake/NASM on Windows).
+# TLS for the mock server and tests: rustls + ring. The client's provider (ring vs aws-lc-rs) is decided in P3.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 time = { version = "0.3", features = ["formatting"] }

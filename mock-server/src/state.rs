@@ -46,7 +46,8 @@ pub struct Session {
     pub info: SessionInfo,
     /// Exactly the JSON sent in the claim response (its JCS hash is pinned).
     pub ruleset_json: Option<Value>,
-    pub expires_unix: i64,
+    /// Claim deadline of the one-time code (`SessionInfo.expires_at`).
+    pub code_expires_unix: i64,
     pub claim_nonces: HashMap<String, i64>,
     pub claimed: Option<Claimed>,
     pub ended: Option<String>,
@@ -60,6 +61,8 @@ pub struct Session {
 
 pub struct Claimed {
     pub session_id: String,
+    /// Claim time + `max_duration_s` (`ClaimResponse.expires_at`).
+    pub expires_unix: i64,
     pub token: String,
     pub key: PublicKey,
     pub nonces: HashMap<String, i64>,
@@ -76,8 +79,10 @@ pub struct StoredReport {
 pub struct SessionSpec {
     pub capabilities: Capabilities,
     pub inventory_window_days: Option<u16>,
-    /// Seconds until the code/session expires (0 = already expired). Default 3600.
-    pub ttl_s: Option<u32>,
+    /// Seconds the one-time code can be claimed (0 = already expired). Default 600.
+    pub code_ttl_s: Option<u32>,
+    /// Session length after claim (`max_duration_s`). Default 3600, minimum 1.
+    pub max_duration_s: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -140,7 +145,7 @@ impl AppState {
         );
 
         let now = now_unix();
-        let expires_unix = now + i64::from(spec.ttl_s.unwrap_or(3600));
+        let code_expires_unix = now + i64::from(spec.code_ttl_s.unwrap_or(600));
         let info = SessionInfo {
             community: Community {
                 name: "SPECTRA mock backend".into(),
@@ -150,7 +155,7 @@ impl AppState {
                 display_name: "Mock Admin".into(),
                 avatar_url: None,
             },
-            expires_at: rfc3339(expires_unix),
+            expires_at: rfc3339(code_expires_unix),
             server_time: now,
             inventory_window_days: spec.inventory_window_days.unwrap_or(30),
             capabilities: caps,
@@ -160,7 +165,7 @@ impl AppState {
                 .flatten(),
             probe_count,
             ruleset,
-            max_duration_s: spec.ttl_s.unwrap_or(3600).max(1),
+            max_duration_s: spec.max_duration_s.unwrap_or(3600).max(1),
         };
         info.validate().map_err(|e| e.to_string())?;
 
@@ -181,7 +186,7 @@ impl AppState {
             Session {
                 info,
                 ruleset_json,
-                expires_unix,
+                code_expires_unix,
                 claim_nonces: HashMap::new(),
                 claimed: None,
                 ended: None,
@@ -222,8 +227,13 @@ impl Store {
 }
 
 impl Session {
+    /// Before claim: the code deadline. After claim: claim time + `max_duration_s`.
     pub fn is_expired(&self) -> bool {
-        now_unix() >= self.expires_unix
+        let deadline = self
+            .claimed
+            .as_ref()
+            .map_or(self.code_expires_unix, |c| c.expires_unix);
+        now_unix() >= deadline
     }
 
     /// Appends to the replay log and broadcasts to connected SSE streams.
