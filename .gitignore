@@ -1,0 +1,7 @@
+/target/
+**/node_modules/
+ui/dist/
+*.pdb
+.DS_Store
+/mock-server-data/
+*.log
