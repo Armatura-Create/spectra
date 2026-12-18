@@ -4,7 +4,8 @@ description = "Reference behaviour of the SPECTRA backend contract, for client t
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# Part of the contract: Apache-2.0 so any backend, open or closed, can reuse it (D33).
+license = "Apache-2.0"
 repository.workspace = true
 publish = false
 

@@ -12,4 +12,4 @@ voice with the admin. Backends are self-hosted by communities and implement a pu
 
 ## License
 
-Client: GPL-3.0 ([`LICENSE`](LICENSE)). Protocol specification and schemas in `spec/`: Apache-2.0.
+Client: GPL-3.0 ([`LICENSE`](LICENSE)). The contract — `spec/`, `crates/spectra-protocol` and `mock-server` — is Apache-2.0, so backends (open or closed) can reuse it.
