@@ -363,7 +363,7 @@ PCI-устройства (VEN/DEV/SUBSYS, драйвер), HID/USB (VID/PID, п�
 Число мониторов, разрешения, основной. Используется для D9 и в отчёте.
 
 ### 9.12 `probes` — пробы правил [D6, D25]
-Типы: `file`, `registry_key`, `registry_value`. Только точные пути: **wildcard, шаблоны и листинг директорий запрещены** [D25]. Пути абсолютные, допускаются переменные `%USERPROFILE% %APPDATA% %LOCALAPPDATA% %PROGRAMDATA% %PROGRAMFILES% %STEAM% %CS2%`, раскрываемые **для профиля игрока** (7.1). Результат: `exists`, `FileMeta` для файлов; для реестра — время последней записи ключа и значение (типы `DWORD/QWORD/SZ/EXPAND_SZ`, строка ≤ 1 КБ) [D27]. Лимиты: ≤ 5000 проб, общий бюджет времени 120 с [D25]; превышение → `partial` + `truncated`. Каждая проба и её результат — в отчёте и в «что отправлено».
+Типы: `file`, `registry_key`, `registry_value`. Только точные пути: **wildcard, шаблоны и листинг директорий запрещены** [D25]. Пути абсолютные, допускаются переменные `%USERPROFILE% %APPDATA% %LOCALAPPDATA% %PROGRAMDATA% %PROGRAMFILES% %STEAM% %CS2%`, раскрываемые **для профиля игрока** (7.1). Результат: `exists`, `FileMeta` для файлов; для реестра — время последней записи ключа и значение (типы `DWORD/QWORD/SZ/EXPAND_SZ`, строка ≤ 1 КБ; QWORD — десятичной строкой, 11.3) [D27]. Лимиты: ≤ 5000 проб, общий бюджет времени 120 с [D25]; превышение → `partial` + `truncated`. Каждая проба и её результат — в отчёте и в «что отправлено».
 
 ### 9.13 Этапы в UI
 
@@ -541,6 +541,7 @@ Collectors ──► FactStore (типизированные факты с id) �
 - Отсутствующее значение — `null` + причина в `limitations` проверки, а не пропуск поля.
 - «Чисто» = `status: completed` и нет находок; `partial/failed/unavailable` никогда не считаются «чисто».
 - Времена — RFC 3339 UTC; размеры — байты; хэши — hex lowercase.
+- **Числа в подписываемых документах (отчёт, набор правил/проб) — только целые в диапазоне ±(2^53−1).** Любое 64-битное значение (QWORD реестра, USN, file ID, размеры > 2^53) передаётся **десятичной строкой**. Дробные числа запрещены. Причина: JCS (RFC 8785) и JavaScript-бэкенды не представляют их точно; клиент откажется подписать отчёт с таким числом.
 
 ### 11.4 `FileMeta`
 
@@ -592,8 +593,8 @@ code = Crockford Base32, 10..16 символов (≥ 50 бит)
 
 | Метод и путь | Auth | Назначение |
 |---|---|---|
-| `GET /v1/sessions/{code}` | — | Публичная информация до согласия: `community{name,icon_url}`, `admin{display_name,avatar_url}`, `expires_at`, `inventory_window_days`, `capabilities{live_media, recording, identity_challenge, backend_rules}`, `recording{enabled}`, `media_origin` (схема+хост+порт медиасервера), `probe_count`, `ruleset{id, version, sha256}` (sha256 — от JCS полного набора правил и проб, D25), `max_duration_s` (рекомендация 60 мин, D29). Без секретов. **Бэкенд обязан** ограничивать частоту запросов (по IP) — защита от перебора кодов. |
-| `POST /v1/sessions/{code}/claim` | подпись новым ключом (proof of possession) | Тело: `client_public_key`, `client{version,protocol,binary_sha256}`, `consent{accepted_at, items[], ruleset_sha256, media_origin, recording}`. Ответ: `session_id`, `session_token` (bearer, TTL = длительность сессии), `control_url`, `media{whip_url, whep_url, media_token, ice_servers[]}`, `recording{enabled}`, `ruleset{…полный…}`, `challenge{code}?`. Повторный claim → `409 session_consumed`. Расхождение с согласованным → клиент прерывает (8.2 п. 4). |
+| `GET /v1/sessions/{code}` | — | Публичная информация до согласия: `community{name,icon_url}`, `admin{display_name,avatar_url}`, `expires_at`, `inventory_window_days`, `capabilities{live_media, recording, identity_challenge, backend_rules}`, `recording{enabled}`, `media_origin` (схема+хост+порт медиасервера), `probe_count`, `ruleset{id, version, sha256}` (sha256 — от JCS полного набора правил и проб, D25), `max_duration_s` (рекомендация 60 мин, D29), `server_time` (unix-секунды, 12.4). Без секретов. **Бэкенд обязан** ограничивать частоту запросов (по IP) — защита от перебора кодов. |
+| `POST /v1/sessions/{code}/claim` | подпись новым ключом (proof of possession) | Тело: `client_public_key`, `client{version,protocol,binary_sha256}`, `consent{accepted_at, items[], ruleset_sha256, media_origin, recording}`. Ответ: `session_id`, `session_token` (bearer, TTL = длительность сессии), `server_time`, `control_url`, `media{whip_url, whep_url, media_token, ice_servers[]}`, `recording{enabled}`, `ruleset{…полный…}`, `challenge{code}?`. Повторный claim → `409 session_consumed`. Расхождение с согласованным → клиент прерывает (8.2 п. 4). |
 | `GET {control_url}` | bearer + подпись | SSE канал управления (12.6). |
 | `POST /v1/sessions/{id}/state` | bearer + подпись | Прогресс: `stage`, `stage_status`, `percent`, `displays{count, streamed_index}`. Также heartbeat (каждые 15 с). |
 | `PUT /v1/sessions/{id}/report` | bearer + подпись, `Idempotency-Key: <report_id>` | Конверт 11.1, gzip. `201` создан; `200` тот же report_id и тот же хэш уже принят; `409` другой отчёт для сессии уже есть; `413` слишком большой. |
@@ -615,6 +616,8 @@ Spectra-Signature: base64url(Ed25519(
 ```
 
 Бэкенд обязан: проверить подпись публичным ключом из claim, отклонить `|now - ts| > 60 s`, отклонить повтор nonce в окне. Это защищает от кражи `session_token` и повторов. Это **не** доказывает подлинность бинарника (см. 13).
+
+**Часы игрока не используются как есть** — они бывают сбиты на минуты и часы. Бэкенд отдаёт `server_time` в session info и claim; клиент запоминает смещение `server_time − local_now` и подписывает `TIMESTAMP = local_now + смещение`. Смещение пишется в отчёт (`timing.clock_skew_ms`).
 
 ### 12.5 Ошибки
 

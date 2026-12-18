@@ -25,6 +25,8 @@ pub const SIGNATURE_ALG: &str = "Ed25519";
 pub const CANONICALIZATION: &str = "JCS-RFC8785";
 
 /// Backends must reject requests whose timestamp is further than this from their clock.
+/// Clients sign with `local_now + (server_time - local_now_at_receipt)`, never the raw
+/// local clock (DESIGN §12.4): player clocks are often minutes or hours off.
 pub const MAX_CLOCK_SKEW_SECS: i64 = 60;
 
 const NONCE_BYTES: usize = 16;
