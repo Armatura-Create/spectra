@@ -85,11 +85,8 @@ impl Running {
 }
 
 pub async fn start(config: Config) -> Result<Running, BoxError> {
-    // ponytail: ring has no post-quantum key exchange (rustls deprecates it for that).
-    // Irrelevant for a local mock; the client's provider is decided in P3 (aws-lc-rs vs ring).
-    #[allow(deprecated)]
-    let provider = rustls::crypto::ring::default_provider();
-    let _ = provider.install_default();
+    // Same provider as the client: aws-lc-rs (post-quantum hybrid key exchange).
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     let tls = tls::generate(&config.public_host)?;
     if let Some(dir) = &config.out_dir {

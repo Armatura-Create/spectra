@@ -11,13 +11,13 @@ repository = "https://github.com/Armatura-Create/spectra"
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query", "original-uri"] }
-axum-server = { version = "0.9", default-features = false, features = ["tls-rustls-ring"] }
+axum-server = { version = "0.9", default-features = false, features = ["tls-rustls"] }
 clap = { version = "4", features = ["derive"] }
 flate2 = "1"
-rcgen = "0.14"
-# TLS for the mock server and tests: rustls + ring. The client's provider (ring vs aws-lc-rs) is decided in P3.
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
+# TLS everywhere: rustls + aws-lc-rs (post-quantum hybrid key exchange). One crypto provider in the tree.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
 time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "fs"] }
 tokio-stream = { version = "0.1", features = ["sync", "time"] }
