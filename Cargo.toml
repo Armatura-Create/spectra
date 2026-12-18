@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/spectra-core", "crates/spectra-protocol", "mock-server"]
+members = ["crates/spectra-collect", "crates/spectra-core", "crates/spectra-protocol", "mock-server"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,164 @@
+//! File metadata for the report (`FileMeta`, DESIGN §11.4) and bounded reads.
+
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::Path;
+
+use sha2::{Digest, Sha256};
+use spectra_protocol::report::{FileMeta, HashSkip, SignatureInfo, SignatureKind, SignatureStatus};
+
+/// Files larger than this are not hashed (DESIGN §9.4).
+pub const MAX_HASH_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Executable types kept in inventories (DESIGN §9.7).
+pub const EXECUTABLE_EXTENSIONS: [&str; 14] =
+    ["exe", "dll", "sys", "scr", "com", "bat", "cmd", "ps1", "vbs", "js", "ahk", "lua", "jar", "py"];
+
+/// Case-insensitive extension check (Windows paths).
+pub fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| extensions.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
+/// Metadata, SHA-256 (bounded) and, on Windows, Authenticode and version info.
+pub fn file_meta(path: &Path) -> FileMeta {
+    let display = path.display().to_string();
+    let metadata = match std::fs::metadata(path) {
+        Ok(m) => m,
+        Err(e) => {
+            return FileMeta {
+                path: display,
+                size: None,
+                created: None,
+                modified: None,
+                sha256: None,
+                sha256_skipped: Some(skip_reason(&e)),
+                signature: signature(path),
+                version_info: None,
+            };
+        }
+    };
+    let (sha256, sha256_skipped) = if metadata.len() > MAX_HASH_BYTES {
+        (None, Some(HashSkip::TooLarge))
+    } else {
+        match sha256_file(path) {
+            Ok(hash) => (Some(hash), None),
+            Err(e) => (None, Some(skip_reason(&e))),
+        }
+    };
+    FileMeta {
+        path: display,
+        size: Some(metadata.len()),
+        created: metadata.created().ok().and_then(crate::rfc3339_system),
+        modified: metadata.modified().ok().and_then(crate::rfc3339_system),
+        sha256,
+        sha256_skipped,
+        signature: signature(path),
+        version_info: version_info(path),
+    }
+}
+
+fn skip_reason(e: &io::Error) -> HashSkip {
+    if e.kind() == io::ErrorKind::PermissionDenied { HashSkip::AccessDenied } else { HashSkip::Error }
+}
+
+/// Streaming SHA-256, lower-case hex.
+pub fn sha256_file(path: &Path) -> io::Result<String> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+    }
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Reads at most `max` bytes as (lossy) UTF-8; `true` if the file was longer.
+pub fn read_limited(path: &Path, max: usize) -> io::Result<(String, bool)> {
+    let mut bytes = Vec::new();
+    File::open(path)?.take(max as u64 + 1).read_to_end(&mut bytes)?;
+    let truncated = bytes.len() > max;
+    bytes.truncate(max);
+    Ok((String::from_utf8_lossy(&bytes).into_owned(), truncated))
+}
+
+#[cfg(windows)]
+fn signature(path: &Path) -> SignatureInfo {
+    crate::win::signature::verify(path)
+}
+
+#[cfg(windows)]
+fn version_info(path: &Path) -> Option<spectra_protocol::report::VersionInfo> {
+    crate::win::signature::version_info(path)
+}
+
+/// Authenticode exists only on Windows.
+#[cfg(not(windows))]
+fn signature(_path: &Path) -> SignatureInfo {
+    SignatureInfo { status: SignatureStatus::NotChecked, kind: SignatureKind::None, signer: None, issuer: None, signed_at: None }
+}
+
+#[cfg(not(windows))]
+fn version_info(_path: &Path) -> Option<spectra_protocol::report::VersionInfo> {
+    None
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// A fresh directory under the OS temp dir, removed on drop.
+    pub struct TempDir(pub PathBuf);
+
+    impl TempDir {
+        pub fn new(tag: &str) -> Self {
+            let unique = format!("spectra-{tag}-{}-{:?}", std::process::id(), std::time::SystemTime::now());
+            let path = std::env::temp_dir().join(unique.replace([':', ' ', '.'], "_"));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        pub fn write(&self, relative: &str, content: &[u8]) -> PathBuf {
+            let path = self.0.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, content).unwrap();
+            path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn meta_hash_and_missing_files() {
+        let dir = TempDir::new("files");
+        let file = dir.write("a.dll", b"abc");
+        let meta = file_meta(&file);
+        assert_eq!(meta.size, Some(3));
+        assert_eq!(meta.sha256.as_deref(), Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+        assert!(meta.modified.is_some());
+
+        let missing = file_meta(&dir.0.join("nope.dll"));
+        assert_eq!(missing.size, None);
+        assert_eq!(missing.sha256_skipped, Some(HashSkip::Error));
+    }
+
+    #[test]
+    fn bounded_reads_and_extensions() {
+        let dir = TempDir::new("read");
+        let file = dir.write("x.cfg", b"0123456789");
+        assert_eq!(read_limited(&file, 4).unwrap(), ("0123".into(), true));
+        assert_eq!(read_limited(&file, 10).unwrap(), ("0123456789".into(), false));
+        assert!(has_extension(Path::new("C:\\a\\B.DLL"), &EXECUTABLE_EXTENSIONS));
+        assert!(!has_extension(Path::new("a.txt"), &EXECUTABLE_EXTENSIONS));
+    }
+}
