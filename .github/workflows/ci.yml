@@ -56,7 +56,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Clippy, shipping configuration (no dev-ca)
         run: cargo clippy --workspace --locked -- -D warnings
-      - run: cargo test --workspace --all-features --locked
+      - run: cargo test --workspace --all-features --locked --no-fail-fast
       - name: No ring in the dependency tree (D34)
         run: |
           if cargo tree --workspace --all-features --target all -e normal,build,dev --prefix none --locked | grep -E '^ring v'; then
@@ -94,7 +94,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Clippy, shipping configuration (no dev-ca)
         run: cargo clippy --workspace --locked -- -D warnings
-      - run: cargo test --workspace --all-features --locked
+      - run: cargo test --workspace --all-features --locked --no-fail-fast
 
   fuzz:
     # Keeps every fuzz target building and runs each for a minute (the long

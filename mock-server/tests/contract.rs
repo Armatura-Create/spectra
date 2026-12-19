@@ -368,8 +368,11 @@ async fn session_expired() {
 async fn claimed_session_outlives_its_code_and_ends_on_its_own_deadline() {
     let h = harness(Config::default()).await;
     let state = || serde_json::json!({"stage": "history", "stage_status": "running", "percent": 1});
-    for (code_ttl, duration, expect) in [(1, 60, StatusCode::NO_CONTENT), (60, 1, StatusCode::GONE)]
+    // Generous limits: on a busy CI runner discovery, info and claim took more
+    // than a second, and a 1 s code expired before the claim.
+    for (code_ttl, duration, expect) in [(4, 60, StatusCode::NO_CONTENT), (60, 2, StatusCode::GONE)]
     {
+        let created = tokio::time::Instant::now();
         let session = h
             .server
             .create_session(SessionSpec {
@@ -381,7 +384,14 @@ async fn claimed_session_outlives_its_code_and_ends_on_its_own_deadline() {
         let mut p = Player::new(&h, SCAN_ONLY).await;
         p.code = session.code;
         let p = p.claimed().await;
-        tokio::time::sleep(Duration::from_millis(2100)).await;
+        // Past the shorter limit: the code's (from creation) or the session's
+        // (from claim), plus a second for limits kept in whole seconds.
+        let past = if code_ttl < duration {
+            created + Duration::from_secs(u64::from(code_ttl))
+        } else {
+            tokio::time::Instant::now() + Duration::from_secs(u64::from(duration))
+        };
+        tokio::time::sleep_until(past + Duration::from_millis(1100)).await;
         assert_eq!(
             p.post_json("state", state()).await.status(),
             expect,

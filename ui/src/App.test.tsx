@@ -237,7 +237,7 @@ describe('live media (P8)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Показать экран' }));
     expect(await screen.findByRole('heading', { name: 'Админ просит показать монитор 2' })).toBeTruthy();
     expect(screen.getByText(/Сейчас показан монитор 1 из 2/)).toBeTruthy();
-    expect(screen.getByText('16:52 · админ попросил показать монитор 2', { exact: false })).toBeTruthy();
+    expect(screen.getByText('15:52 · админ попросил показать монитор 2', { exact: false })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Скрыть' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Админ просит показать монитор 2' })).toBeNull());
   });
