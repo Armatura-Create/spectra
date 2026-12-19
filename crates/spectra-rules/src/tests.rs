@@ -475,3 +475,105 @@ fn redos_patterns_stay_linear_and_backreferences_are_rejected() {
     // 4 MB of input; a backtracking engine would not finish this in years.
     assert!(elapsed < std::time::Duration::from_secs(5), "{elapsed:?}");
 }
+
+/// P5 meta-rules fire on their facts; crash-dump driver copies are hidden from
+/// the missing-file rule (visibly, by the suppress finding).
+#[test]
+fn p5_meta_rules_fire_on_their_facts() {
+    let mut report = example_report();
+    let driver = |name: &str, path: &str, status: &str, missing: bool| {
+        json!({ "name": name, "loaded": true, "service_name": null, "start_type": null,
+                "file_missing": missing,
+                "image": if missing { Value::Null } else { json!({ "path": path, "size": 1, "created": null,
+                    "modified": null, "sha256": null, "sha256_skipped": null, "version_info": null,
+                    "signature": { "status": status, "kind": "none", "signer": null, "issuer": null, "signed_at": null } }) } })
+    };
+    report["inventory"]["drivers"] = json!([
+        driver("dump_stornvme.sys", "", "valid", true),
+        driver("gone.sys", "", "valid", true),
+        driver(
+            "ok.sys",
+            r"C:\Windows\System32\drivers\ok.sys",
+            "valid",
+            false
+        ),
+        driver(
+            "evil.sys",
+            r"C:\Users\p\AppData\Local\Temp\evil.sys",
+            "unsigned",
+            false
+        ),
+    ]);
+    report["inventory"]["eventlog"] = json!([
+        { "channel": "System", "event_id": 104, "provider": "Microsoft-Windows-Eventlog",
+          "time": "2026-12-18T21:00:00Z", "summary": "Event log cleared: Application" },
+        { "channel": "System", "event_id": 7045, "provider": "Service Control Manager",
+          "time": "2026-12-18T21:00:00Z", "summary": "Service installed" },
+    ]);
+    report["inventory"]["defender"] = json!({ "realtime_protection": false, "exclusions_accessible": true,
+        "path_exclusions": [r"D:\Games", r"C:\Users\p\Downloads"], "process_exclusions": [], "extension_exclusions": [] });
+    report["environment"]["security"]["kernel_debug"] = json!(true);
+    let check = |id: &str, limitations: Value| {
+        json!({ "id": id, "stage": "history", "status": "completed", "duration_ms": 0, "coverage": null,
+                "truncated": false, "limitations": limitations, "errors": [], "inventory_ref": null })
+    };
+    report["checks"] = json!([
+        check(
+            "history.prefetch",
+            json!(["sysmain_disabled", "prefetch_empty"])
+        ),
+        check("history.usn", json!(["usn_journal_created_in_window"])),
+        check("history.eventlog", json!(["prefetch_empty"])),
+    ]);
+
+    let builtin = builtin().unwrap();
+    let (engine, rejected) = Engine::compile(&[(&builtin, RuleSource::Builtin)]);
+    assert!(rejected.is_empty(), "{rejected:?}");
+    let findings = engine.evaluate(&report);
+    let evidence = |id: &str| -> Vec<String> {
+        findings
+            .iter()
+            .find(|f| f.rule_id == id)
+            .map(|f| f.evidence.iter().map(|e| e.fact_ref.clone()).collect())
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        evidence("builtin/crash-dump-and-hibernation-drivers"),
+        ["inventory.drivers[0]"]
+    );
+    assert_eq!(
+        evidence("builtin/loaded-driver-file-missing"),
+        ["inventory.drivers[1]"]
+    );
+    assert_eq!(
+        evidence("builtin/unsigned-driver-loaded"),
+        ["inventory.drivers[3]"]
+    );
+    assert_eq!(
+        evidence("builtin/driver-from-user-folder"),
+        ["inventory.drivers[3]"]
+    );
+    assert_eq!(
+        evidence("builtin/event-log-cleared"),
+        ["inventory.eventlog[0]"]
+    );
+    assert_eq!(
+        evidence("builtin/kernel-debugging-enabled"),
+        ["environment.security"]
+    );
+    assert_eq!(evidence("builtin/prefetch-disabled"), ["checks[0]"]);
+    assert_eq!(
+        evidence("builtin/prefetch-empty"),
+        ["checks[0]"],
+        "only the prefetch check"
+    );
+    assert_eq!(evidence("builtin/usn-journal-recreated"), ["checks[1]"]);
+    assert_eq!(
+        evidence("builtin/defender-exclusion-in-user-folder"),
+        ["inventory.defender"]
+    );
+    assert_eq!(
+        evidence("builtin/defender-realtime-off"),
+        ["inventory.defender"]
+    );
+}

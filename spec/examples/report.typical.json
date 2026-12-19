@@ -28,7 +28,8 @@
       "display_version": "24H2",
       "build": 26100,
       "ubr": 2605,
-      "arch": "x64"
+      "arch": "x64",
+      "boot_time": "2026-12-19T08:02:11Z"
     },
     "security": {
       "secure_boot": true,
@@ -189,6 +190,12 @@
     "prefetch": [],
     "bam": [],
     "amcache": [],
+    "pca": [
+      {
+        "path": "C:\\Users\\player\\Downloads\\ExampleLoader.exe",
+        "last_run": "2026-12-18T22:14:03Z"
+      }
+    ],
     "usn_journals": [
       {
         "volume": "C:",

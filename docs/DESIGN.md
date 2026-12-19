@@ -217,11 +217,11 @@ spectra/
 | Область | API | Права |
 |---|---|---|
 | ОС | `RtlGetVersion`, реестр `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion` (DisplayVersion, CurrentBuild, UBR) | user |
-| Secure Boot / HVCI / test signing | реестр `...\Control\SecureBoot\State`, WMI `Win32_DeviceGuard`; ⚠ `NtQuerySystemInformation(SystemCodeIntegrityInformation)` | user/admin |
+| Secure Boot / HVCI / test signing / отладка ядра / загрузка | реестр `...\Control\SecureBoot\State`; ⚠ `NtQuerySystemInformation`: `SystemCodeIntegrityInformation` (test-signing, HVCI во время работы, debug mode), `SystemKernelDebuggerInformation`, `SystemTimeOfDayInformation` (время загрузки) | user |
 | Процессы | `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)`, `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`, `QueryFullProcessImageNameW`, `GetProcessTimes`; ⚠ `NtQueryInformationProcess(ProcessCommandLineInformation)` | admin |
 | Подписи | `WinVerifyTrust` (`WINTRUST_ACTION_GENERIC_VERIFY_V2`), каталоги `CryptCATAdminAcquireContext2`/`CryptCATAdminCalcHashFromFileHandle2`/`CryptCATAdminEnumCatalogFromHash`, отзыв — только кэш (`WTD_REVOKE_NONE` + `WTD_CACHE_ONLY_URL_RETRIEVAL`) для ограничения времени | user |
 | Метаданные PE | `GetFileVersionInfoW`/`VerQueryValueW` | user |
-| Загруженные драйверы | `EnumDeviceDrivers`, `GetDeviceDriverFileNameW` | admin |
+| Загруженные драйверы | ⚠ `NtQuerySystemInformation(SystemModuleInformation)` — полные пути модулей ядра. `EnumDeviceDrivers` не годится: на Windows 11 24H2+ без SeDebugPrivilege он отдаёт нулевые адреса, а имена ищутся по адресу (проверено 2026-12-19) | user |
 | Установленные драйверы/сервисы | реестр `HKLM\SYSTEM\CurrentControlSet\Services` (Type 1/2), `ImagePath`, `Start` | admin |
 | Журналы событий | `EvtQuery`/`EvtNext`/`EvtRender` | admin (Security) |
 | BAM | реестр `HKLM\SYSTEM\CurrentControlSet\Services\bam\State\UserSettings\<SID>` | admin |
@@ -323,6 +323,7 @@ stateDiagram-v2
 
 ### 9.1 `system.os` — окружение
 Версия/сборка/UBR, архитектура, Secure Boot, HVCI/VBS, test-signing, отладка ядра, Vulnerable Driver Blocklist (`CI\Config\VulnerableDriverBlocklistEnable`), аптайм, время системы vs время сервера (сдвиг часов влияет на окна).
+Реализация (P5): test-signing, HVCI и отладка ядра — по флагам Code Integrity во время работы (`SystemCodeIntegrityInformation`; реестр HVCI — запасной вариант с ограничением `hvci_is_configured_state_not_runtime`), отладчик — `SystemKernelDebuggerInformation`; время загрузки — `environment.os.boot_time` (как `LastBootUpTime` в WMI; при Fast Startup выключение — не загрузка).
 *Ограничения:* test-signing и отключённый HVCI — `indicator/not-proof`.
 
 ### 9.2 `system.identity` — пользователь, права, привязка
@@ -343,7 +344,7 @@ SID игрока vs SID процесса (7.1), режим повышения, S
 *Ограничения:* Steam-манифестов с хэшами всех файлов локально в открытом виде нет — полная проверка как в «Проверить целостность файлов» недоступна; изменения в памяти не видны.
 
 ### 9.6 `drivers` и `codeintegrity` — ядро
-Загруженные драйверы (`EnumDeviceDrivers`) + установленные (Services Type 1/2) → путь, подпись, хэш. Признаки: неподписанные/невалидные, загруженные из пользовательских путей (`%TEMP%`, `Downloads`), отсутствующий на диске файл загруженного драйвера, известные уязвимые драйверы (BYOVD) по хэшам — **через правила**. Журнал `Microsoft-Windows-CodeIntegrity/Operational` (события блокировки образов).
+Загруженные драйверы (список модулей ядра, `SystemModuleInformation`, см. 7.2) + установленные (Services Type 1/2), объединённые по пути → путь, подпись, хэш. Пути ядра (`\SystemRoot\…`, `\??\C:\…`, `\Device\HarddiskVolumeN\…`) приводятся к виду `C:\…`. У загруженного драйвера без файла путь всё равно в отчёте (`image.path`, `file_missing: true`): загрузчики удаляют файл после загрузки — так же делают утилиты мониторинга железа (CPU-Z и программы на его основе, HWiNFO; найдено на машине разработчика). Копии `dump_*.sys`/`hiber_*.sys` для аварийного дампа и гибернации не имеют файла никогда — их прячет встроенное suppress-правило. Признаки: неподписанные/невалидные, загруженные из пользовательских путей (`%TEMP%`, `Downloads`), отсутствующий на диске файл загруженного драйвера, известные уязвимые драйверы (BYOVD) по хэшам — **через правила**. Журнал `Microsoft-Windows-CodeIntegrity/Operational` (события блокировки образов).
 *Ограничения:* руткит, скрывающий себя, из user-mode не обнаружить; «чистый» список драйверов не доказывает отсутствие kernel-чита.
 
 ### 9.7 `history.*` — исторические артефакты (все — за окно N дней, только исполняемые типы)
@@ -357,6 +358,12 @@ SID игрока vs SID процесса (7.1), режим повышения, S
 | `history.eventlog` | 1102 (Security очищен), 104 (System очищен), 7045 (установлен сервис/драйвер), CodeIntegrity 3033/3077 | очистка журналов в окне |
 
 Исполняемые типы (по умолчанию): `.exe .dll .sys .scr .com .bat .cmd .ps1 .vbs .js .ahk .lua .jar .py`. Список — часть версии клиента + может быть расширен правилами.
+
+Реализация (P5, проверено на Windows 11 2026-12-19):
+- **Признаки-индикаторы — коды в `limitations` проверки**, а не отдельные поля: `prefetch_disabled`, `sysmain_disabled`, `prefetch_empty`, `usn_journal_created_in_window` (ID журнала — это FILETIME его создания), `usn_journal_shorter_than_window`, `<log>_log_shorter_than_window`. Встроенные правила сопоставляют их через коллекцию `checks`. Полный список — `spec/PROTOCOL.md` §7.
+- **Покрытие.** `coverage.from` у `history.usn`, `history.eventlog` и `codeintegrity` — где реально начинаются данные. На машине разработчика USN-журналы `C:` и `D:` хранили около 4 часов, журнал Security — 10 дней из 30. Это нормально и честно видно админу.
+- **Prefetch:** форматы SCCA 30 и 31, MAM через `RtlDecompressBufferEx`. Смещения подтверждены на 762 реальных файлах: имя и хэш из заголовка совпадают с именем файла, последний запуск — со временем записи файла. Файл, который Windows переписывает в момент чтения, перечитывается один раз. Испорченный файл (после аварии — нули) даёт `zeroed_file` и `partial` с именем файла. Ссылки на файлы — как их пишет Windows (`\VOLUME{…}\…`), только исполняемые типы.
+- **BAM** читается только для SID игрока. **PCA** — `PcaAppLaunchDic.txt` (UTF-8, время в UTC), повышения не требует. **USN** — все фиксированные NTFS-тома, одна запись на сеанс работы с файлом (`ReturnOnlyOnClose`), имя папки — через `OpenFileById` с правом `FILE_READ_ATTRIBUTES`. **Журналы** — XPath с окном, не больше 500 последних событий на запрос. Сводка события пишется клиентом по-английски из полей события, без локализованного текста Windows и без имён пользователей. Командная строка в 7045 проходит замазывание D35.
 *Ограничения:* артефакты стираются и подделываются; отсутствие следа не доказывает отсутствие запуска; любая очистка — `indicator`, не доказательство.
 
 ### 9.8 `cs2.artifacts` — игровые данные [D24, D38]
@@ -364,10 +371,12 @@ SID игрока vs SID процесса (7.1), режим повышения, S
 
 ### 9.9 `devices` — устройства и внешние/аппаратные читы
 PCI-устройства (VEN/DEV/SUBSYS, драйвер), HID/USB (VID/PID, производитель). Признаки через правила: известные VID/PID плат-эмуляторов ввода, нетипичные PCI-устройства без драйвера.
+Минимизация (P5): собственный серийный номер USB/HID-устройства в `instance_id` заменяется на `[serial]` — правилам нужны VID/PID, а серийный номер — постоянный личный идентификатор. Идентификаторы, которые генерирует Windows (с `&`), остаются.
 *Ограничения:* **DMA-читы (PCIe FPGA) с прошивкой, имитирующей легитимное устройство, и аппаратные устройства на втором ПК практически не обнаружимы из user-mode.** Это ограничение пишется в отчёт всегда.
 
 ### 9.10 `defender` — исключения и состояние
 Исключения путей/процессов/расширений, статус real-time protection. Исключение на папку с неподписанным exe → `indicator`. Доступ может быть закрыт → `unavailable`.
+Реализация (P5): реестр, локальные исключения и исключения политик вместе. С повышением исключения на Windows 11 читаются; без него — `exclusions_accessible: false`. Real-time — по `DisableRealtimeMonitoring` (политика и локальный ключ): ключ без значения — защита включена; другой антивирус вместо Defender из реестра не виден (`realtime_state_from_registry`).
 
 ### 9.11 `displays` — мониторы
 Число мониторов, разрешения, основной. Используется для D9 и в отчёте.
@@ -393,9 +402,9 @@ PCI-устройства (VEN/DEV/SUBSYS, драйвер), HID/USB (VID/PID, п�
 | Подготовка | system.os, system.identity, displays |
 | Процессы | process.inventory (`cs2.exe` с командной строкой — его запись, отдельной проверки `cs2.process` нет) |
 | Игра | cs2.install, cs2.artifacts |
-| Драйверы и ядро | drivers, codeintegrity (P5) |
-| История | history.* (P5) |
-| Устройства | devices, defender (P5) |
+| Драйверы и ядро | drivers, codeintegrity |
+| История | history.prefetch, history.bam, history.amcache, history.pca, history.usn, history.eventlog |
+| Устройства | devices, defender |
 | Проверки сервера | probes |
 | Анализ | rules |
 | Отправка | report upload |
@@ -459,7 +468,7 @@ Collectors ──► FactStore (типизированные факты с id) �
 `{"envelope":"spectra.report-envelope/1","report":{…},"signature":{"alg":"Ed25519","canonicalization":"JCS-RFC8785","public_key":"…","value":"…"}}` — подпись по JCS (RFC 8785) объекта `report`, ключом, зарегистрированным при claim. Передаётся с `Content-Encoding: gzip`.
 
 ### 11.2 Разделы отчёта
-`schema`, `report_id` (= Idempotency-Key), `session_id`, `client`, `rules` (версия встроенных, ссылка на набор бэкенда, отклонённые правила), `timing` (включая `clock_skew_ms`), `environment` (`os`, `security`, `elevation`, `displays`), `identity_binding`, `checks[]` (статус, покрытие, ограничения, ошибки), `findings[]` (правило, severity, confidence, класс доказательности, ссылки на факты), `inventory` (`processes`, `drivers`, `prefetch`, `bam`, `amcache`, `usn_journals`, `usn`, `eventlog`, `cs2`, `devices`, `defender`, `probes`), `limitations[]` (всегда включает стандартные 4).
+`schema`, `report_id` (= Idempotency-Key), `session_id`, `client`, `rules` (версия встроенных, ссылка на набор бэкенда, отклонённые правила), `timing` (включая `clock_skew_ms`), `environment` (`os`, `security`, `elevation`, `displays`), `identity_binding`, `checks[]` (статус, покрытие, ограничения, ошибки), `findings[]` (правило, severity, confidence, класс доказательности, ссылки на факты), `inventory` (`processes`, `drivers`, `prefetch`, `bam`, `amcache` (всегда пусто, D40), `pca` (D40), `usn_journals`, `usn`, `eventlog`, `cs2`, `devices`, `defender`, `probes`), `limitations[]` (всегда включает стандартные 4).
 
 ### 11.3 Инварианты
 - Массивы сортируются детерминированно → одинаковый вход = одинаковый JCS. Факты сортируются по устойчивому ключу (`spectra-core::report::normalize`) **до** оценки правил: ссылки находок (`inventory.processes[3]`) указывают на эти позиции. `checks` идут в порядке выполнения, фиксированном версией клиента. Проверка `rules` (оценка правил) добавляется последней, чтобы не сдвинуть ссылки `checks[i]`.

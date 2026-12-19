@@ -9,12 +9,19 @@
 //!
 //! Run on Windows 11 (`docs/WINDOWS_TESTING.md`, `tests/windows.rs`).
 
+pub mod bam;
+pub mod defender;
+pub mod devices;
 pub mod displays;
+pub mod drivers;
+pub mod eventlog;
 pub mod identity;
 pub mod os;
+pub mod prefetch;
 pub mod probes;
 pub mod process;
 pub mod signature;
+pub mod usn;
 
 use std::marker::PhantomData;
 
@@ -23,6 +30,7 @@ use windows::Win32::System::Diagnostics::Debug::{
     SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetThreadErrorMode, THREAD_ERROR_MODE,
 };
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::core::PCWSTR;
 
 /// While alive, file errors on this thread fail instead of showing a system
 /// dialog ("There is no disk in the drive"). Restores the previous mode on drop.
@@ -79,6 +87,67 @@ pub(crate) fn filetime_rfc3339(ft: FILETIME) -> Option<String> {
     }
     let unix = i64::try_from(ticks / 10_000_000).ok()? - 11_644_473_600;
     crate::rfc3339(unix)
+}
+
+/// True if this process has a full (elevated) administrator token. The client
+/// always runs elevated (D11); tests and dev tools may not.
+pub fn is_elevated() -> bool {
+    use windows::Win32::Security::{
+        GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let mut token = HANDLE::default();
+    // SAFETY: the pseudo-handle of this process and a valid out pointer.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.is_err() {
+        return false;
+    }
+    let token = OwnedHandle(token);
+    let mut elevation = TOKEN_ELEVATION::default();
+    let mut returned = 0u32;
+    let size = u32::try_from(std::mem::size_of::<TOKEN_ELEVATION>()).unwrap_or(0);
+    // SAFETY: valid token handle; the buffer is a TOKEN_ELEVATION of `size` bytes.
+    let ok = unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenElevation,
+            Some((&raw mut elevation).cast()),
+            size,
+            &mut returned,
+        )
+    }
+    .is_ok();
+    ok && elevation.TokenIsElevated != 0
+}
+
+/// System root and the `\Device\…` → drive letter table (`QueryDosDeviceW`).
+pub fn roots() -> crate::ntpath::Roots {
+    use windows::Win32::Storage::FileSystem::QueryDosDeviceW;
+
+    let system_root = windows_registry::LOCAL_MACHINE
+        .open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        .and_then(|k| k.get_string("SystemRoot"))
+        .ok()
+        .or_else(|| std::env::var("SystemRoot").ok())
+        .unwrap_or_else(|| r"C:\Windows".into());
+    let mut devices = Vec::new();
+    for letter in b'A'..=b'Z' {
+        let drive = format!("{}:", char::from(letter));
+        let name = wide(&drive);
+        let mut target = vec![0u16; 1024];
+        // SAFETY: `name` is NUL-terminated; the target buffer length is the slice length.
+        let written = unsafe { QueryDosDeviceW(PCWSTR(name.as_ptr()), Some(&mut target)) };
+        if written > 0 {
+            let device = from_wide(&target);
+            if !device.is_empty() {
+                devices.push((device, drive));
+            }
+        }
+    }
+    crate::ntpath::Roots {
+        system_root,
+        devices,
+    }
 }
 
 /// NUL-terminated UTF-16 for `PCWSTR` parameters.

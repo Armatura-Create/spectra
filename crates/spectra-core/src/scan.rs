@@ -224,6 +224,7 @@ fn merge_inventory(into: &mut Inventory, part: Inventory) {
         prefetch,
         bam,
         amcache,
+        pca,
         usn_journals,
         usn,
         eventlog,
@@ -237,6 +238,7 @@ fn merge_inventory(into: &mut Inventory, part: Inventory) {
     into.prefetch.extend(prefetch);
     into.bam.extend(bam);
     into.amcache.extend(amcache);
+    into.pca.extend(pca);
     into.usn_journals.extend(usn_journals);
     into.usn.extend(usn);
     into.eventlog.extend(eventlog);

@@ -2,7 +2,6 @@
 //! in a fixed order. Early checks find the player, Steam and CS2 (`Places`);
 //! later ones use them. Off Windows every system check is `unavailable`.
 //!
-//! Not here yet (phase P5): drivers, code integrity, history, devices, Defender.
 //! `cs2.exe` itself (DESIGN §9.5 `cs2.process`) is the `cs2.exe` entry of
 //! `process.inventory`, with its command line (D28).
 
@@ -27,19 +26,46 @@ pub struct Settings {
     pub probes: Vec<Probe>,
 }
 
+/// The history window (D14).
+#[derive(Debug, Clone, Copy)]
+struct Window {
+    since: i64,
+    days: u16,
+}
+
+type SystemCheck = fn(&CheckInput, &mut Facts, Window) -> CheckOutcome;
+
 /// The checks of a scan, in execution order (also their order in the report).
 pub fn plan(settings: &Settings) -> Vec<Check> {
-    let window_since = settings.window_since;
+    let window = Window {
+        since: settings.window_since,
+        days: settings.window_days,
+    };
+    let system = |id: &str, stage, timeout, run: SystemCheck| {
+        check(id, stage, timeout, move |input, facts| {
+            run(input, facts, window)
+        })
+    };
     let probes = settings.probes.clone();
     vec![
-        check("system.os", Stage::Preparation, 30, system_os),
-        check("system.identity", Stage::Preparation, 30, system_identity),
-        check("displays", Stage::Preparation, 10, displays),
-        check("process.inventory", Stage::Processes, 120, processes),
+        system("system.os", Stage::Preparation, 30, system_os),
+        system("system.identity", Stage::Preparation, 30, system_identity),
+        system("displays", Stage::Preparation, 10, displays),
+        system("process.inventory", Stage::Processes, 120, processes),
         check("cs2.install", Stage::Game, 120, cs2_install),
         check("cs2.artifacts", Stage::Game, 60, move |input, facts| {
-            cs2_artifacts(input, facts, window_since)
+            cs2_artifacts(input, facts, window.since)
         }),
+        system("drivers", Stage::Kernel, 240, drivers),
+        system("codeintegrity", Stage::Kernel, 60, code_integrity),
+        system("history.prefetch", Stage::History, 120, prefetch),
+        system("history.bam", Stage::History, 30, bam),
+        system("history.amcache", Stage::History, 5, amcache),
+        system("history.pca", Stage::History, 30, pca),
+        system("history.usn", Stage::History, 180, usn),
+        system("history.eventlog", Stage::History, 120, event_log),
+        system("devices", Stage::Devices, 60, devices),
+        system("defender", Stage::Devices, 30, defender),
         check(
             "probes",
             Stage::Probes,
@@ -76,24 +102,49 @@ fn finish<T>(collected: Collected<T>, inventory_ref: Option<&str>) -> (T, CheckO
         truncated,
         limitations,
         errors,
+        coverage,
     } = collected;
     let outcome = CheckOutcome {
         status,
         truncated,
         limitations,
         errors,
+        coverage,
         ..CheckOutcome::completed(inventory_ref)
     };
     (value, outcome)
 }
 
+/// Off Windows the system checks exist but report `unavailable`.
 #[cfg(not(windows))]
-fn not_windows() -> CheckOutcome {
-    CheckOutcome::with_status(CheckStatus::Unavailable, "requires_windows")
+macro_rules! not_on_this_os {
+    ($($name:ident),* $(,)?) => {$(
+        fn $name(_: &CheckInput, _: &mut Facts, _: Window) -> CheckOutcome {
+            CheckOutcome::with_status(CheckStatus::Unavailable, "requires_windows")
+        }
+    )*};
 }
 
+#[cfg(not(windows))]
+not_on_this_os!(
+    system_os,
+    system_identity,
+    displays,
+    processes,
+    drivers,
+    code_integrity,
+    prefetch,
+    bam,
+    amcache,
+    pca,
+    usn,
+    event_log,
+    devices,
+    defender,
+);
+
 #[cfg(windows)]
-fn system_os(_: &CheckInput, facts: &mut Facts) -> CheckOutcome {
+fn system_os(_: &CheckInput, facts: &mut Facts, _: Window) -> CheckOutcome {
     let ((os, security), outcome) =
         finish(spectra_collect::win::os::os_info(), Some("environment.os"));
     facts.os = Some(os);
@@ -101,14 +152,9 @@ fn system_os(_: &CheckInput, facts: &mut Facts) -> CheckOutcome {
     outcome
 }
 
-#[cfg(not(windows))]
-fn system_os(_: &CheckInput, _: &mut Facts) -> CheckOutcome {
-    not_windows()
-}
-
 /// Elevation, the player's SID, Steam identity, and where Steam and CS2 are.
 #[cfg(windows)]
-fn system_identity(_: &CheckInput, facts: &mut Facts) -> CheckOutcome {
+fn system_identity(_: &CheckInput, facts: &mut Facts, _: Window) -> CheckOutcome {
     use spectra_collect::win::identity;
     let mut collected = identity::elevation();
     let sid = collected.value.interactive_sid.clone();
@@ -129,13 +175,8 @@ fn system_identity(_: &CheckInput, facts: &mut Facts) -> CheckOutcome {
     outcome
 }
 
-#[cfg(not(windows))]
-fn system_identity(_: &CheckInput, _: &mut Facts) -> CheckOutcome {
-    not_windows()
-}
-
 #[cfg(windows)]
-fn displays(_: &CheckInput, facts: &mut Facts) -> CheckOutcome {
+fn displays(_: &CheckInput, facts: &mut Facts, _: Window) -> CheckOutcome {
     let (count, outcome) = finish(
         spectra_collect::win::displays::monitor_count(),
         Some("environment.displays"),
@@ -144,13 +185,8 @@ fn displays(_: &CheckInput, facts: &mut Facts) -> CheckOutcome {
     outcome
 }
 
-#[cfg(not(windows))]
-fn displays(_: &CheckInput, _: &mut Facts) -> CheckOutcome {
-    not_windows()
-}
-
 #[cfg(windows)]
-fn processes(_: &CheckInput, facts: &mut Facts) -> CheckOutcome {
+fn processes(_: &CheckInput, facts: &mut Facts, _: Window) -> CheckOutcome {
     let (processes, outcome) = finish(
         spectra_collect::win::process::processes(),
         Some("inventory.processes"),
@@ -159,9 +195,107 @@ fn processes(_: &CheckInput, facts: &mut Facts) -> CheckOutcome {
     outcome
 }
 
-#[cfg(not(windows))]
-fn processes(_: &CheckInput, _: &mut Facts) -> CheckOutcome {
-    not_windows()
+#[cfg(windows)]
+fn drivers(_: &CheckInput, facts: &mut Facts, _: Window) -> CheckOutcome {
+    let (drivers, outcome) = finish(
+        spectra_collect::win::drivers::collect(),
+        Some("inventory.drivers"),
+    );
+    facts.inventory.drivers = drivers;
+    outcome
+}
+
+#[cfg(windows)]
+fn events(
+    facts: &mut Facts,
+    window: Window,
+    queries: &[spectra_collect::eventlog::Query],
+) -> CheckOutcome {
+    let roots = spectra_collect::win::roots();
+    let collected =
+        spectra_collect::win::eventlog::collect(queries, window.days, window.since, &roots);
+    let (events, outcome) = finish(collected, Some("inventory.eventlog"));
+    facts.inventory.eventlog.extend(events);
+    outcome
+}
+
+#[cfg(windows)]
+fn code_integrity(_: &CheckInput, facts: &mut Facts, window: Window) -> CheckOutcome {
+    events(facts, window, &spectra_collect::eventlog::CODE_INTEGRITY)
+}
+
+#[cfg(windows)]
+fn event_log(_: &CheckInput, facts: &mut Facts, window: Window) -> CheckOutcome {
+    events(facts, window, &spectra_collect::eventlog::HISTORY)
+}
+
+#[cfg(windows)]
+fn prefetch(_: &CheckInput, facts: &mut Facts, window: Window) -> CheckOutcome {
+    use spectra_collect::win::prefetch::{decompress, indicators};
+    let folder = std::path::Path::new(&spectra_collect::win::roots().system_root).join("Prefetch");
+    let mut collected = spectra_collect::prefetch::collect(&folder, window.since, &decompress);
+    // Facts for rules (`checks` collection): Prefetch switched off.
+    collected.limitations.extend(indicators());
+    let (entries, outcome) = finish(collected, Some("inventory.prefetch"));
+    facts.inventory.prefetch = entries;
+    outcome
+}
+
+#[cfg(windows)]
+fn bam(input: &CheckInput, facts: &mut Facts, window: Window) -> CheckOutcome {
+    let roots = spectra_collect::win::roots();
+    let collected = spectra_collect::win::bam::collect(
+        input.places.player_sid.as_deref(),
+        window.since,
+        &roots,
+    );
+    let (entries, outcome) = finish(collected, Some("inventory.bam"));
+    facts.inventory.bam = entries;
+    outcome
+}
+
+/// D40: `Amcache.hve` is held by the system without sharing; not read around it.
+#[cfg(windows)]
+fn amcache(_: &CheckInput, _: &mut Facts, _: Window) -> CheckOutcome {
+    CheckOutcome::with_status(CheckStatus::Unavailable, "amcache_locked_by_system")
+}
+
+#[cfg(windows)]
+fn pca(_: &CheckInput, facts: &mut Facts, window: Window) -> CheckOutcome {
+    let root = spectra_collect::win::roots().system_root;
+    let collected = spectra_collect::pca::collect(std::path::Path::new(&root), window.since);
+    let (entries, outcome) = finish(collected, Some("inventory.pca"));
+    facts.inventory.pca = entries;
+    outcome
+}
+
+#[cfg(windows)]
+fn usn(input: &CheckInput, facts: &mut Facts, window: Window) -> CheckOutcome {
+    let collected = spectra_collect::win::usn::collect(window.since, window.days, input.deadline);
+    let ((journals, entries), outcome) = finish(collected, Some("inventory.usn"));
+    facts.inventory.usn_journals = journals;
+    facts.inventory.usn = entries;
+    outcome
+}
+
+#[cfg(windows)]
+fn devices(_: &CheckInput, facts: &mut Facts, _: Window) -> CheckOutcome {
+    let (devices, outcome) = finish(
+        spectra_collect::win::devices::collect(),
+        Some("inventory.devices"),
+    );
+    facts.inventory.devices = devices;
+    outcome
+}
+
+#[cfg(windows)]
+fn defender(_: &CheckInput, facts: &mut Facts, _: Window) -> CheckOutcome {
+    let (info, outcome) = finish(
+        spectra_collect::win::defender::collect(),
+        Some("inventory.defender"),
+    );
+    facts.inventory.defender = Some(info);
+    outcome
 }
 
 /// `unavailable` with the reason when Steam or CS2 was not found.
@@ -250,6 +384,16 @@ mod tests {
                 ("process.inventory".into(), Stage::Processes),
                 ("cs2.install".into(), Stage::Game),
                 ("cs2.artifacts".into(), Stage::Game),
+                ("drivers".into(), Stage::Kernel),
+                ("codeintegrity".into(), Stage::Kernel),
+                ("history.prefetch".into(), Stage::History),
+                ("history.bam".into(), Stage::History),
+                ("history.amcache".into(), Stage::History),
+                ("history.pca".into(), Stage::History),
+                ("history.usn".into(), Stage::History),
+                ("history.eventlog".into(), Stage::History),
+                ("devices".into(), Stage::Devices),
+                ("defender".into(), Stage::Devices),
                 ("probes".into(), Stage::Probes),
             ]
         );

@@ -96,6 +96,9 @@ pub fn normalize(inventory: &mut Inventory, identity: &mut IdentityBinding) {
     by(&mut i.amcache, |a, b| {
         (&a.path, &a.recorded_at).cmp(&(&b.path, &b.recorded_at))
     });
+    by(&mut i.pca, |a, b| {
+        (&a.path, &a.last_run).cmp(&(&b.path, &b.last_run))
+    });
     by(&mut i.usn_journals, |a, b| a.volume.cmp(&b.volume));
     by(&mut i.usn, |a, b| {
         a.volume
@@ -153,6 +156,7 @@ pub fn unknown_environment() -> Environment {
             build: 0,
             ubr: None,
             arch: std::env::consts::ARCH.into(),
+            boot_time: None,
         },
         security: SecurityState {
             secure_boot: None,

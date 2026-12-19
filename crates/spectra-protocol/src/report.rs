@@ -81,6 +81,10 @@ pub struct OsInfo {
     pub build: u32,
     pub ubr: Option<u32>,
     pub arch: String,
+    /// Last boot as Windows reports it (WMI `LastBootUpTime`). With Fast Startup
+    /// a shutdown is not a boot: then it is the last restart.
+    #[schemars(extend("format" = "date-time"))]
+    pub boot_time: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -294,7 +298,10 @@ pub struct Inventory {
     pub drivers: Vec<DriverEntry>,
     pub prefetch: Vec<PrefetchEntry>,
     pub bam: Vec<BamEntry>,
+    /// Always empty: `Amcache.hve` is held by the system (D40).
     pub amcache: Vec<AmcacheEntry>,
+    /// Windows 11 launch record, instead of Amcache (D40).
+    pub pca: Vec<PcaEntry>,
     pub usn_journals: Vec<UsnJournal>,
     pub usn: Vec<UsnEntry>,
     pub eventlog: Vec<EventLogEntry>,
@@ -353,6 +360,16 @@ pub struct AmcacheEntry {
     #[schemars(extend("format" = "date-time"))]
     pub recorded_at: Option<Timestamp>,
     pub publisher: Option<String>,
+}
+
+/// One program from the Program Compatibility Assistant's launch record
+/// (`%SystemRoot%\appcompat\pca\PcaAppLaunchDic.txt`, Windows 11 22H2+): the
+/// last launch of each program, no hashes (D40).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PcaEntry {
+    pub path: String,
+    #[schemars(extend("format" = "date-time"))]
+    pub last_run: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -820,6 +820,7 @@
       "type": "object",
       "properties": {
         "amcache": {
+          "description": "Always empty: `Amcache.hve` is held by the system (D40).",
           "type": "array",
           "items": {
             "$ref": "#/$defs/AmcacheEntry"
@@ -869,6 +870,13 @@
             "$ref": "#/$defs/EventLogEntry"
           }
         },
+        "pca": {
+          "description": "Windows 11 launch record, instead of Amcache (D40).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PcaEntry"
+          }
+        },
         "prefetch": {
           "type": "array",
           "items": {
@@ -906,6 +914,7 @@
         "prefetch",
         "bam",
         "amcache",
+        "pca",
         "usn_journals",
         "usn",
         "eventlog",
@@ -918,6 +927,14 @@
       "properties": {
         "arch": {
           "type": "string"
+        },
+        "boot_time": {
+          "description": "Last boot as Windows reports it (WMI `LastBootUpTime`). With Fast Startup\na shutdown is not a boot: then it is the last restart.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
         },
         "build": {
           "type": "integer",
@@ -946,6 +963,23 @@
         "product",
         "build",
         "arch"
+      ]
+    },
+    "PcaEntry": {
+      "description": "One program from the Program Compatibility Assistant's launch record\n(`%SystemRoot%\\appcompat\\pca\\PcaAppLaunchDic.txt`, Windows 11 22H2+): the\nlast launch of each program, no hashes (D40).",
+      "type": "object",
+      "properties": {
+        "last_run": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "last_run"
       ]
     },
     "PrefetchEntry": {

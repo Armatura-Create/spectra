@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use base64::Engine as _;
 use sha2::{Digest, Sha256};
 
+use crate::xml::{Tag, Tags};
+
 pub const SIGNATURE_FILE: &str = "AppxSignature.p7x";
 pub const BLOCK_MAP_FILE: &str = "AppxBlockMap.xml";
 pub const MAX_SIGNATURE_BYTES: usize = 1024 * 1024;
@@ -126,7 +128,7 @@ pub enum BlockMapError {
 
 /// The `File` element named `name` (case-insensitive), or `None`.
 pub fn block_map_entry(xml: &str, name: &str) -> Result<Option<BlockMapEntry>, BlockMapError> {
-    let mut tags = Tags { rest: xml };
+    let mut tags = Tags::new(xml);
     let root = tags
         .find(|t| t.name == "BlockMap")
         .ok_or(BlockMapError::Malformed)?;
@@ -192,98 +194,6 @@ fn matches_entry(path: &Path, entry: &BlockMapEntry) -> io::Result<bool> {
         }
     }
     Ok(true)
-}
-
-/// One start or end tag (`name` is `/File` for `</File>`).
-struct Tag<'a> {
-    name: &'a str,
-    attrs: &'a str,
-    self_closing: bool,
-}
-
-impl Tag<'_> {
-    /// Attribute value with XML entities decoded.
-    fn attr(&self, wanted: &str) -> Option<String> {
-        let mut rest = self.attrs;
-        loop {
-            let eq = rest.find('=')?;
-            let key = rest[..eq].trim();
-            let after = rest[eq + 1..].trim_start();
-            let quote = after.chars().next().filter(|c| *c == '"' || *c == '\'')?;
-            let body = &after[1..];
-            let end = body.find(quote)?;
-            if key == wanted {
-                return unescape(&body[..end]);
-            }
-            rest = &body[end + 1..];
-        }
-    }
-}
-
-/// Minimal tag scanner: enough for the block map (no DTDs, no CDATA needed).
-struct Tags<'a> {
-    rest: &'a str,
-}
-
-impl<'a> Iterator for Tags<'a> {
-    type Item = Tag<'a>;
-
-    fn next(&mut self) -> Option<Tag<'a>> {
-        loop {
-            let open = self.rest.find('<')?;
-            let after = &self.rest[open + 1..];
-            if let Some(comment) = after.strip_prefix("!--") {
-                let end = comment.find("-->")?;
-                self.rest = &comment[end + 3..];
-                continue;
-            }
-            let close = after.find('>')?;
-            let inner = &after[..close];
-            self.rest = &after[close + 1..];
-            if inner.starts_with('?') || inner.starts_with('!') {
-                continue;
-            }
-            let self_closing = inner.ends_with('/');
-            let inner = inner.trim_end_matches('/');
-            let name_end = inner
-                .find(|c: char| c.is_ascii_whitespace())
-                .unwrap_or(inner.len());
-            return Some(Tag {
-                name: &inner[..name_end],
-                attrs: &inner[name_end..],
-                self_closing,
-            });
-        }
-    }
-}
-
-fn unescape(text: &str) -> Option<String> {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(amp) = rest.find('&') {
-        out.push_str(&rest[..amp]);
-        let after = &rest[amp + 1..];
-        let semi = after.find(';')?;
-        let entity = &after[..semi];
-        let c = match entity {
-            "amp" => '&',
-            "lt" => '<',
-            "gt" => '>',
-            "quot" => '"',
-            "apos" => '\'',
-            _ => {
-                let code = match entity.strip_prefix("#x").or(entity.strip_prefix("#X")) {
-                    Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                    None => entity.strip_prefix('#')?.parse().ok()?,
-                };
-                char::from_u32(code)?
-            }
-        };
-        out.push(c);
-        rest = &after[semi + 1..];
-    }
-    out.push_str(rest);
-    Some(out)
 }
 
 #[cfg(test)]

@@ -249,12 +249,22 @@ async fn real_scan_with_backend_probes_and_rules() {
             "process.inventory",
             "cs2.install",
             "cs2.artifacts",
+            "drivers",
+            "codeintegrity",
+            "history.prefetch",
+            "history.bam",
+            "history.amcache",
+            "history.pca",
+            "history.usn",
+            "history.eventlog",
+            "devices",
+            "defender",
             "probes",
             "rules"
         ],
         "execution order, rules last"
     );
-    assert_eq!(progress.last(), Some(&(Stage::Analysis, 8, 8)));
+    assert_eq!(progress.last(), Some(&(Stage::Analysis, 18, 18)));
     let probes: Vec<_> = report
         .inventory
         .probes

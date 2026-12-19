@@ -88,6 +88,7 @@
       },
       "os": {
         "arch": "x64",
+        "boot_time": "2026-12-19T08:02:11Z",
         "build": 26100,
         "display_version": "24H2",
         "product": "Windows 11 Pro",
@@ -244,6 +245,12 @@
       ],
       "drivers": [],
       "eventlog": [],
+      "pca": [
+        {
+          "last_run": "2026-12-18T22:14:03Z",
+          "path": "C:\\Users\\player\\Downloads\\ExampleLoader.exe"
+        }
+      ],
       "prefetch": [],
       "probes": [
         {
@@ -340,6 +347,6 @@
     "alg": "Ed25519",
     "canonicalization": "JCS-RFC8785",
     "public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
-    "value": "27BPUwkNLp6kf-0tBNKvBYapdwB8Dhygm3mPNh1MwiYTmyIA_V85mCxyKs6wcMefo9QJBT7jmRVnfO4sRP_wCw"
+    "value": "7BcHDB_0pg_FCDrWq28iCPce4HhbUpO9ko7OKwG_d8spkusoFtmRd1mO55cM9FWMvjA4V6bcW93XaoZcc5hFAw"
   }
 }
