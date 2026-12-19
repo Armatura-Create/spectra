@@ -76,6 +76,98 @@ fn correlation_fires_only_when_both_indicators_are_present() {
     );
 }
 
+/// Found on a live Windows install (CS2 with Workshop Tools): Valve ships these
+/// three DLLs unsigned. They must not raise the high unsigned-module finding, but
+/// the same names elsewhere, or a real proxy DLL, still must.
+#[test]
+fn known_unsigned_valve_modules_are_suppressed_by_exact_name_and_folder() {
+    let builtin = builtin().unwrap();
+    let (engine, _) = Engine::compile(&[(&builtin, RuleSource::Builtin)]);
+    let mut report = example_report();
+    let proxy = report["inventory"]["cs2"]["files"][0].clone();
+    let file = |relative: &str| {
+        let mut f = proxy.clone();
+        f["path"] = json!(format!(
+            "D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive\\{relative}"
+        ));
+        f
+    };
+    report["inventory"]["cs2"]["files"] = json!([
+        file("game\\bin\\win64\\bc7e.dll"),
+        file("game\\bin\\win64\\ispc_texcomp.dll"),
+        file("game\\bin\\win64\\QtAdvancedDocking-Qt5.dll"),
+    ]);
+    let findings = engine.evaluate(&report);
+    assert_eq!(ids(&findings), ["builtin/known-unsigned-valve-modules"]);
+    assert_eq!(findings[0].severity, Severity::Info);
+    assert_eq!(findings[0].evidence.len(), 3, "suppression is visible");
+
+    // A known name in another folder, or an unknown unsigned DLL, is still reported.
+    report["inventory"]["cs2"]["files"] = json!([
+        file("game\\bin\\win64\\bc7e.dll"),
+        file("game\\csgo\\bin\\win64\\bc7e.dll"),
+        file("game\\bin\\win64\\bc7e.dll.dll"),
+        proxy,
+    ]);
+    let findings = engine.evaluate(&report);
+    assert_eq!(
+        ids(&findings),
+        [
+            "builtin/known-unsigned-valve-modules",
+            "builtin/unsigned-module-in-cs2-dir"
+        ]
+    );
+    let refs: Vec<_> = findings[1]
+        .evidence
+        .iter()
+        .map(|e| e.fact_ref.as_str())
+        .collect();
+    assert_eq!(
+        refs,
+        [
+            "inventory.cs2.files[1]",
+            "inventory.cs2.files[2]",
+            "inventory.cs2.files[3]"
+        ]
+    );
+}
+
+/// P6 acceptance: built-in rules raise nothing high or critical on a clean install
+/// (`fixtures/clean-cs2-files.json`, collected on Windows), even with `-insecure`.
+#[test]
+fn builtin_rules_are_quiet_on_a_clean_cs2_install() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("../fixtures/clean-cs2-files.json")).unwrap();
+    let mut report = example_report();
+    let install = report["inventory"]["cs2"]["install_path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let files: Vec<Value> = fixture["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let mut signature = f["signature"].clone();
+            signature["signed_at"] = Value::Null;
+            json!({ "path": format!("{install}\\{}", f["path"].as_str().unwrap()), "signature": signature })
+        })
+        .collect();
+    assert!(files.len() > 100, "the whole binary directory");
+    report["inventory"]["cs2"]["files"] = Value::Array(files);
+    report["inventory"]["cs2"]["launch_options"] = json!("-insecure");
+
+    let builtin = builtin().unwrap();
+    let (engine, _) = Engine::compile(&[(&builtin, RuleSource::Builtin)]);
+    let findings = engine.evaluate(&report);
+    let loud: Vec<_> = findings
+        .iter()
+        .filter(|f| f.severity >= Severity::High)
+        .map(|f| f.rule_id.as_str())
+        .collect();
+    assert!(loud.is_empty(), "{loud:?}");
+}
+
 #[test]
 fn suppress_hides_matched_facts_from_report_rules() {
     let builtin = builtin().unwrap();

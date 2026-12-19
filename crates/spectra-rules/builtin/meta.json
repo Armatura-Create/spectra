@@ -1,6 +1,6 @@
 {
   "id": "builtin",
-  "version": "2026.12.1",
+  "version": "2026.12.2",
   "rules": [
     {
       "id": "builtin/elevated-with-another-account",
@@ -45,6 +45,20 @@
       "evidence_class": "indicator",
       "explanation": "Secure Boot is disabled. Common on older or custom systems; it also removes a barrier for boot-level and kernel cheats.",
       "when": { "match": { "fact": "environment.security", "where": [ { "field": "secure_boot", "is": { "eq": false } } ] } }
+    },
+    {
+      "id": "builtin/known-unsigned-valve-modules",
+      "version": 1,
+      "title": "Known unsigned modules shipped by Valve",
+      "category": "game_integrity",
+      "severity": "info",
+      "confidence": "medium",
+      "evidence_class": "observable",
+      "explanation": "Valve ships a few tool libraries next to cs2.exe without a signature (texture compressors and the Qt docking library of the Workshop Tools). They are hidden from the unsigned-module rules by exact name and folder; a file that only borrows one of these names is not otherwise checked.",
+      "effect": "suppress",
+      "when": { "match": { "fact": "inventory.cs2.files", "where": [
+        { "field": "signature.status", "is": { "eq": "unsigned" } },
+        { "field": "path", "is": { "regex": "(?i)\\\\game\\\\bin\\\\win64\\\\(bc7e|ispc_texcomp|qtadvanceddocking-qt5)\\.dll$" } } ] } }
     },
     {
       "id": "builtin/unsigned-module-in-cs2-dir",
