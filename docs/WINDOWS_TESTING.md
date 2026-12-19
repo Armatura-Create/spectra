@@ -13,9 +13,13 @@ cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
-Ожидание: всё зелёное нативно (на Mac это проверялось только кросс-компиляцией; в частности aws-lc-rs собирается нативно впервые).
+Ожидание: всё зелёное нативно. Проверено 2026-12-19 на Windows 11 (сборка 26300), Rust 1.100.1, VS Build Tools 2022 17.14: aws-lc-rs собирается без CMake и NASM.
+
+**Если в системе задана переменная `CC`** (например, полный путь к `cl.exe`), крейт `cc` берёт компилятор как есть и не подставляет пути Windows SDK. Сборка aws-lc-sys тогда падает с `C1034: stdalign.h: не указан путь поиска включаемых файлов`. Уберите её на время сборки: `Remove-Item Env:CC` (только в текущем окне).
 
 ## 1. P4 — сборщики (`spectra-collect`)
+
+**Прогон 2026-12-19** (Windows 11 Pro 26H2, сборка 26300.10253; CS2 27459479 запущена; с повышением и без): пункты 1–3 и 5–14 и проверка хэндлов — как ожидается. Пункт 4 (UAC под чужим аккаунтом) не проверен. Найденное исправлено, см. коммиты от этой даты и D38, D39.
 
 Из **повышенного** терминала (как будет работать клиент, D11):
 
@@ -37,21 +41,36 @@ cmd /c "cargo run -q -p spectra-collect --example dump > dump.json"
 | 6 | `steam.value.running_app_id` | `730` при запущенной CS2, иначе `null`. |
 | 7 | `steam.value.known_accounts` | Нет имён аккаунтов и ников — только SteamID64 и время. |
 | 8 | `cs2.value.install_path`, `build_id` | Совпадают с библиотекой Steam и `appmanifest_730.acf`. |
-| 9 | `cs2.value.files` | `cs2.exe` и DLL из `game\bin\win64`; у файлов Valve `signature.status = valid`, `kind = embedded`, `signer` ≈ «Valve». |
-| 10 | `cs2.value.configs` | `.cfg` из `game\csgo\cfg` и `userdata\<id активного аккаунта>\730\local\cfg` (D36); содержимое ≤ 64 КБ; строки с `password` и `setsteamaccount` заменены целиком на `// [redacted by SPECTRA: …]`, в launch options и командной строке вместо значения стоит `[redacted]` (D35). |
+| 9 | `cs2.value.files` | `cs2.exe` и DLL из `game\bin\win64`; у файлов Valve `signature.status = valid`, `kind = embedded`, `signer` ≈ «Valve Corp.». Valve поставляет без подписи `bc7e.dll`, `ispc_texcomp.dll`, `qtadvanceddocking-qt5.dll`: их прячет встроенное правило `builtin/known-unsigned-valve-modules`. Любой другой `unsigned` — сообщить. |
+| 10 | `cs2.value.configs`, `cs2.value.trusted_launch` | `.cfg` и `.vcfg` (D38) из `game\csgo\cfg` и `userdata\<id активного аккаунта>\730\local\cfg` (D36); содержимое ≤ 64 КБ; строки с `password` и `setsteamaccount` заменены целиком на `// [redacted by SPECTRA: …]`, в launch options и командной строке вместо значения стоит `[redacted]` (D35). `trustedlaunch.cfg` в `configs` нет: он разобран в `trusted_launch` (запуски за 30 дней, модули с `FileMeta`). |
 | 11 | `processes.value` | Есть `cs2.exe` (если запущена) с `command_line`; у подписанных процессов `command_line = null` (D28). |
-| 12 | Системные бинарники (`C:\Windows\System32\notepad.exe` и т.п. в `processes`) | `signature.status = valid`, `kind = catalog` — **проверка каталожных подписей**. Если `unsigned` — баг в `win/signature.rs`. |
+| 12 | Системные бинарники (`C:\Windows\System32\cmd.exe`, `conhost.exe` и т.п. в `processes`) | `signature.status = valid`, `kind = catalog` или `embedded` — **проверка каталожных подписей**. Приложения из `C:\Program Files\WindowsApps` (виджеты, Store) — `valid`, `kind = package` (D39). Если `unsigned` — баг в `win/signature.rs`. |
 | 13 | `processes.check.limitations` | Может быть `some_processes_not_openable_with_limited_access` (защищённые процессы) — это нормально. |
-| 14 | `elapsed_ms` | Порядок секунд; если > 60 с — хэширование образов слишком медленное, сообщить. |
+| 14 | `elapsed_ms`, `timings_ms` | Release-сборка: секунды (2026-12-19 без повышения: 4,3 с, из них CS2 2,5 с, процессы 1,7 с). Debug в ~6 раз медленнее из-за неоптимизированного SHA-256 — это не ошибка. Если в release > 60 с — сообщить. |
 
 ### Эталон чистой установки CS2 (обязательно для P6)
 
 Встроенное правило `builtin/unsigned-module-in-cs2-dir` имеет severity `high` и участвует в `critical`-корреляции. Если чистая установка CS2 содержит хоть одну неподписанную DLL в `game\bin\win64` или `game\csgo\bin\win64`, правило будет срабатывать у всех игроков.
 
-1. На машине без модов и оверлеев сохранить `cs2.value.files` из `dump.json` в `fixtures/clean-cs2-files.json` (без личных путей — только относительные имена и `signature`).
+1. На машине без модов и оверлеев сохранить `cs2.value.files` из `dump.json` в `crates/spectra-rules/fixtures/clean-cs2-files.json` (без личных путей — только относительные имена и `signature`).
 2. Сообщить, есть ли файлы со `status` ≠ `valid`. Если есть — правило нужно сузить или понизить, иначе критерий P6 «нет high/critical на чистом корпусе» не выполнен.
 
+**Сделано 2026-12-19** (сборка CS2 27459479, с Workshop Tools): 117 из 120 файлов подписаны (Valve, Intel, NVIDIA, Microsoft), три DLL Valve — без подписи (см. п. 9). Тест `builtin_rules_are_quiet_on_a_clean_cs2_install` проверяет критерий P6 на этом эталоне. Повторить на установке **без** Workshop Tools, когда будет возможность: если там список неподписанных другой, обновить правило и эталон.
+
 ### Хэндлы к `cs2.exe` (D12 — критично)
+
+Хэндл живёт миллисекунды, поэтому основной способ — аудит ядра: ETW-провайдер `Microsoft-Windows-Kernel-Audit-API-Calls` пишет каждый вызов `OpenProcess` с запрошенными правами (`DesiredAccess`). Из повышенного терминала, с запущенной CS2:
+
+```powershell
+logman start spectra-openprocess -p Microsoft-Windows-Kernel-Audit-API-Calls -ets -o openprocess.etl
+cmd /c "target\release\examples\dump.exe > dump.json"
+logman stop spectra-openprocess -ets
+tracerpt openprocess.etl -o openprocess.xml -of XML -y
+```
+
+В `openprocess.xml` у событий от процесса dump (`Execution ProcessID` = `pid` из `dump.json`) с `TargetProcessId` = PID `cs2.exe` должно быть `DesiredAccess = 0x1000`. Любое другое значение — баг, остановить работу.
+
+Запасной способ — Process Explorer:
 
 1. Запустить CS2, открыть Process Explorer → View → Lower Pane View → Handles.
 2. Выбрать процесс `cargo`/`dump.exe` во время работы dump (можно поставить точку останова или запустить dump в цикле).
