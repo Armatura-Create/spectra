@@ -276,7 +276,19 @@ function ProbeTable({ results, probes }: { results: Obj[]; probes: ProbeDef[] })
 const ORDER: Section[] = ['checks', 'findings', 'system', 'processes', 'drivers', 'history', 'logs', 'game', 'devices', 'probes'];
 
 /** "Report sent · waiting for the admin" and "What was sent" (D10, FR-12). */
-export function Sent({ load }: { load: () => Promise<SentView | null> }) {
+export function Sent({
+  load,
+  top,
+  adminPresent = false,
+  live = false,
+}: {
+  load: () => Promise<SentView | null>;
+  /** Setup, live banners, the in-game code: above everything else. */
+  top?: ReactNode;
+  adminPresent?: boolean;
+  /** The session streams the screen: the lead says so. */
+  live?: boolean;
+}) {
   const { t } = useI18n();
   const [view, setView] = useState<SentView | null>(null);
   const [section, setSection] = useState<Section>('probes');
@@ -297,9 +309,10 @@ export function Sent({ load }: { load: () => Promise<SentView | null> }) {
 
   return (
     <main className="session-main" style={{ padding: '22px 28px', gap: 18 }}>
+      {top}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <h1 className="h1" style={{ fontSize: 24 }}>{t('sent.title')}</h1>
-        <p className="lead" style={{ fontSize: 14 }}>{t('sent.lead')}</p>
+        <h1 className="h1" style={{ fontSize: 24 }}>{adminPresent ? t('sent.title_admin') : t('sent.title')}</h1>
+        <p className="lead" style={{ fontSize: 14 }}>{live ? t('sent.lead_live') : t('sent.lead')}</p>
       </div>
       <section className="card explorer" aria-labelledby="sent-what">
         <div className="explorer-head">

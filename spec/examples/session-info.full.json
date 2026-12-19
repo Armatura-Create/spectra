@@ -22,7 +22,7 @@
   "ruleset": {
     "id": "community.example",
     "version": "2026.12.1",
-    "sha256": "7b5d47e81d18ec3b13f0323a1a77d267665f82f5e7d98807b1fd945bfc905cf6"
+    "sha256": "e00b4fe843063d4935fde00eecef457f7600a025c4b7b5747e02481ac272f442"
   },
   "max_duration_s": 3600
 }

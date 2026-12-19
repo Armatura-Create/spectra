@@ -11,13 +11,17 @@ use std::time::Duration;
 
 use mock_server::{Config, Running, SessionSpec};
 use spectra_app::flow::Flow;
+use spectra_app::media_bridge::{Capture, MediaStatus};
 use spectra_app::model::{ChatKind, EndedReason, ErrorKind, Model, Phase};
+use spectra_core::media::MediaKind;
 use spectra_core::retry::RetryPolicy;
 use spectra_core::{ApiClient, ClientConfig};
 use spectra_protocol::common::{Capabilities, ClientInfo};
 use spectra_protocol::events::{
-    AdminChatMessage, AdminJoined, ControlEvent, SessionEnded, SessionEndedReason,
+    AdminChatMessage, AdminJoined, ChallengeIssued, ControlEvent, Empty, IdentityResult,
+    IdentityStatus, MonitorSwitch, SessionEnded, SessionEndedReason,
 };
+use spectra_protocol::session::MicrophoneState;
 
 const SCAN_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -416,4 +420,124 @@ async fn expired_code_is_explained_without_retries() {
     ));
     h.flow.close();
     h.exits().await;
+}
+
+const LIVE: Capabilities = Capabilities {
+    live_media: true,
+    recording: true,
+    identity_challenge: true,
+    backend_rules: false,
+    chat: true,
+};
+
+/// P8 without a window: what the media UI gets, what the admin sees in `/state`,
+/// and the SDP going through Rust (the mock's stub media endpoints).
+#[tokio::test(flavor = "multi_thread")]
+async fn live_media_events_state_and_signalling() {
+    let server = server().await;
+    let (code, file_name) = session(&server, LIVE);
+    let h = harness(&server);
+    h.flow.start(Some(&file_name), None);
+    h.wait("consent", Duration::from_secs(30), |m| {
+        matches!(m.phase, Phase::Consent { .. })
+    })
+    .await;
+    assert!(!h.flow.media_allowed(), "no microphone before consent");
+    h.flow.consent(true);
+    let model = h
+        .wait("media", Duration::from_secs(30), |m| m.media.is_some())
+        .await;
+    assert!(h.flow.media_allowed());
+    // Recording is announced by the session, the code comes with the claim.
+    assert!(model.recording);
+    assert!(
+        model
+            .challenge
+            .as_deref()
+            .is_some_and(|c| c.starts_with("SPX-"))
+    );
+
+    // The SDP exchange: Rust carries it with the media token.
+    let offer = "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n".to_owned();
+    let answer = Arc::clone(&h.flow)
+        .media_negotiate(MediaKind::Publish, offer)
+        .await
+        .unwrap();
+    assert!(answer.starts_with("v=0"));
+    assert!(server.media_log(&code)[0].starts_with("whip s_"));
+
+    // The WebView reports its media: the admin sees it in /state (D42).
+    h.flow.media_status(MediaStatus {
+        publishing: true,
+        listening: false,
+        microphone: MicrophoneState::ChatOnly,
+        screen: Some(Capture {
+            label: "screen:0:0".into(),
+            width: 1,
+            height: 1,
+            seq: 1,
+        }),
+    });
+    let started = std::time::Instant::now();
+    loop {
+        let media = server.last_state(&code).and_then(|s| s.media);
+        if media.is_some_and(|m| m.publishing && m.microphone == Some(MicrophoneState::ChatOnly)) {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "media state not posted"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // Control events reach the model.
+    let push = |event| server.push_event(&code, event).unwrap();
+    push(ControlEvent::RecordingStopped(Empty {}));
+    push(ControlEvent::RequestMonitorSwitch(MonitorSwitch {
+        target_index: Some(1),
+    }));
+    push(ControlEvent::ChallengeIssued(ChallengeIssued {
+        code: "K7F2QX".into(),
+    }));
+    push(ControlEvent::IdentityResult(IdentityResult {
+        status: IdentityStatus::Confirmed,
+    }));
+    let model = h
+        .wait("events", Duration::from_secs(30), |m| m.identity.is_some())
+        .await;
+    assert!(!model.recording);
+    assert_eq!(model.challenge.as_deref(), Some("K7F2QX"));
+    let request = model.media.as_ref().unwrap().monitor_request.unwrap();
+    assert_eq!((request.seq, request.target), (1, Some(1)));
+    assert!(
+        model
+            .chat
+            .iter()
+            .any(|l| l.kind == ChatKind::MonitorRequest && l.text == "2")
+    );
+
+    // A new capture answers the request.
+    h.flow.media_status(MediaStatus {
+        publishing: true,
+        listening: true,
+        microphone: MicrophoneState::On,
+        screen: Some(Capture {
+            label: String::new(),
+            width: 1,
+            height: 1,
+            seq: 2,
+        }),
+    });
+    assert!(h.flow.model().media.unwrap().monitor_request.is_none());
+
+    // The end frees the media server's resources.
+    h.flow.end_check();
+    h.exits().await;
+    assert!(
+        server
+            .media_log(&code)
+            .iter()
+            .any(|l| l.starts_with("delete whip"))
+    );
 }

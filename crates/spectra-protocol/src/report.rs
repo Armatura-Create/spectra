@@ -116,6 +116,7 @@ pub enum ElevationMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DisplaySummary {
     pub count: u8,
+    /// As in `/state`: 0-based, left to right, then top to bottom.
     pub streamed_index: Option<u8>,
 }
 
@@ -207,6 +208,8 @@ pub struct Finding {
     pub evidence_class: EvidenceClass,
     pub title: String,
     pub explanation: String,
+    /// The rule's hint for the admin: what to check next (D43).
+    pub advice: Option<String>,
     pub evidence: Vec<EvidenceRef>,
 }
 
@@ -323,6 +326,8 @@ pub struct ProcessEntry {
     pub owner_sid: Option<String>,
     /// Only for `cs2.exe` and processes with an unsigned/invalid image (D28).
     pub command_line: Option<String>,
+    /// This is the SPECTRA client itself (its own PID, D44).
+    pub is_client: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

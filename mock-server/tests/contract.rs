@@ -296,6 +296,21 @@ async fn full_session_happy_path() {
     assert_eq!(inspected["report_id"], REPORT_A);
     assert_eq!(inspected["chats"].as_array().unwrap().len(), 1);
     assert_eq!(inspected["last_state"]["percent"], 40);
+    // The admin page reads the stored report, findings included.
+    let report: serde_json::Value = h
+        .http
+        .get(format!(
+            "{}/mock/sessions/{}/report",
+            h.server.origin, p.code
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(report["report_id"], REPORT_A);
+    assert!(report["findings"].is_array());
 
     let end = serde_json::json!({"reason": "player_stopped"});
     assert_eq!(

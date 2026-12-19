@@ -172,6 +172,64 @@ impl ApiClient {
         }
         check(request.send().await?).await
     }
+
+    /// WHIP/WHEP (RFC 9725 §4.2): POST an SDP offer with the media token. Returns
+    /// the answer and the `Location` of the session resource. Not retried: the
+    /// WebView starts a fresh exchange.
+    pub(crate) async fn post_sdp(
+        &self,
+        url: &Url,
+        token: &str,
+        offer: &str,
+    ) -> Result<(String, Option<String>), CoreError> {
+        let response = self
+            .http
+            .post(url.clone())
+            .bearer_auth(token)
+            .header(header::CONTENT_TYPE, "application/sdp")
+            .timeout(self.config.request_timeout)
+            .body(offer.to_owned())
+            .send()
+            .await?;
+        let response = check(response).await?;
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let body = read_limited(response, crate::media::MAX_SDP_BYTES).await?;
+        let answer = String::from_utf8(body)
+            .map_err(|_| CoreError::Decode("SDP answer is not UTF-8".into()))?;
+        Ok((answer, location))
+    }
+
+    /// Ends a WHIP/WHEP session resource.
+    pub(crate) async fn delete_resource(
+        &self,
+        url: &Url,
+        token: &str,
+        timeout: Duration,
+    ) -> Result<(), CoreError> {
+        let response = self
+            .http
+            .delete(url.clone())
+            .bearer_auth(token)
+            .timeout(timeout)
+            .send()
+            .await?;
+        check(response).await.map(|_| ())
+    }
+
+    /// Unsigned GET of a small file (the admin's avatar), at most `max` bytes.
+    pub(crate) async fn get_bytes(&self, url: Url, max: usize) -> Result<Vec<u8>, CoreError> {
+        let response = self
+            .http
+            .get(url)
+            .timeout(self.config.request_timeout)
+            .send()
+            .await?;
+        read_limited(check(response).await?, max).await
+    }
 }
 
 /// Turns non-2xx responses into errors, decoding RFC 9457 bodies when present.
@@ -190,14 +248,12 @@ async fn check(response: Response) -> Result<Response, CoreError> {
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with(PROBLEM_CONTENT_TYPE));
-    if is_problem {
-        if let Ok(problem) = decode::<Problem>(response).await {
-            return Err(CoreError::Problem {
-                status,
-                problem: Box::new(problem),
-                retry_after,
-            });
-        }
+    if is_problem && let Ok(problem) = decode::<Problem>(response).await {
+        return Err(CoreError::Problem {
+            status,
+            problem: Box::new(problem),
+            retry_after,
+        });
     }
     Err(CoreError::Status {
         status,
@@ -206,21 +262,23 @@ async fn check(response: Response) -> Result<Response, CoreError> {
 }
 
 /// Reads a JSON body of at most [`MAX_RESPONSE_BYTES`].
-pub(crate) async fn decode<T: DeserializeOwned>(mut response: Response) -> Result<T, CoreError> {
-    let too_large =
-        || CoreError::Decode(format!("response larger than {MAX_RESPONSE_BYTES} bytes"));
-    if response
-        .content_length()
-        .is_some_and(|n| n > MAX_RESPONSE_BYTES as u64)
-    {
+pub(crate) async fn decode<T: DeserializeOwned>(response: Response) -> Result<T, CoreError> {
+    let body = read_limited(response, MAX_RESPONSE_BYTES).await?;
+    serde_json::from_slice(&body).map_err(|e| CoreError::Decode(e.to_string()))
+}
+
+/// Reads a body of at most `max` bytes, whatever `Content-Length` claims.
+async fn read_limited(mut response: Response, max: usize) -> Result<Vec<u8>, CoreError> {
+    let too_large = || CoreError::Decode(format!("response larger than {max} bytes"));
+    if response.content_length().is_some_and(|n| n > max as u64) {
         return Err(too_large());
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await? {
-        if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+        if body.len() + chunk.len() > max {
             return Err(too_large());
         }
         body.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&body).map_err(|e| CoreError::Decode(e.to_string()))
+    Ok(body)
 }

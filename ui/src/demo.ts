@@ -2,7 +2,7 @@
 // Development only: main.tsx loads this module only when import.meta.env.DEV.
 
 import type { Backend } from './ipc';
-import type { ConsentView, DomainDisplay, Model, ScanView, SentView, Stage } from './types';
+import type { ConsentView, DomainDisplay, MediaView, Model, ScanView, SentView, Stage } from './types';
 
 const base: Omit<Model, 'phase'> = {
   version: '0.1.0',
@@ -12,6 +12,10 @@ const base: Omit<Model, 'phase'> = {
   chat: [],
   expires_in: null,
   expiring: false,
+  media: null,
+  recording: false,
+  challenge: null,
+  identity: null,
 };
 
 export const domains: Record<'ascii' | 'idn' | 'mixed', DomainDisplay> = {
@@ -65,7 +69,7 @@ export function scanAt(stage: Stage, percent: number, check: string | null): Sca
 
 const session = {
   domain: domains.ascii,
-  admin: { name: 'Admin Example', present: true },
+  admin: { name: 'Admin Example', present: true, avatar: null },
   chat_enabled: true,
   chat: [
     { kind: 'admin_joined' as const, text: '', at: '2026-12-19T15:41:00Z' },
@@ -77,6 +81,27 @@ const session = {
     { kind: 'player' as const, text: 'Ок, жду', at: '2026-12-19T15:42:30Z' },
   ],
   expires_in: 3120,
+};
+
+export const media: MediaView = {
+  ice_servers: [],
+  displays: 2,
+  streamed: 0,
+  monitor_request: null,
+};
+
+const live = {
+  ...session,
+  media,
+  recording: true,
+  chat: [
+    { kind: 'admin_joined' as const, text: '', at: '2026-12-19T15:48:00Z' },
+    {
+      kind: 'admin' as const,
+      text: 'Слышу тебя хорошо. Открой, пожалуйста, папку с игрой.',
+      at: '2026-12-19T15:49:00Z',
+    },
+  ],
 };
 
 export const samples: Record<string, Model> = {
@@ -92,6 +117,32 @@ export const samples: Record<string, Model> = {
   'consent-mixed': { ...base, phase: 'consent', session: consentView, domain: domains.mixed },
   scanning: { ...base, ...session, phase: 'scanning', scan: scanAt('history', 56, 'history.eventlog') },
   sent: { ...base, ...session, phase: 'sent', expires_in: 292, expiring: true },
+  // Live media (P8): the setup and the call panel run in the browser (Chrome
+  // asks for the microphone and the screen); without a media server the
+  // connections keep retrying.
+  'live-setup': {
+    ...base,
+    ...live,
+    admin: { name: 'Admin Example', present: false, avatar: null },
+    chat: [],
+    phase: 'scanning',
+    scan: scanAt('game', 24, 'cs2.install'),
+  },
+  live: { ...base, ...live, phase: 'sent' },
+  'live-switch': {
+    ...base,
+    ...live,
+    phase: 'sent',
+    media: { ...media, monitor_request: { seq: 1, target: 1 } },
+    chat: [...live.chat, { kind: 'monitor_request' as const, text: '2', at: '2026-12-19T15:52:00Z' }],
+  },
+  'live-challenge': {
+    ...base,
+    ...live,
+    phase: 'sent',
+    challenge: 'K7F2QX',
+    chat: [...live.chat, { kind: 'challenge' as const, text: '', at: '2026-12-19T15:55:00Z' }],
+  },
   ended: { ...base, phase: 'ended', reason: 'admin', report_sent: true, closing_in: 5 },
   'error-session_unavailable': { ...base, phase: 'error', error: 'session_unavailable', detail: null, session_active: false },
   'error-incompatible': { ...base, phase: 'error', error: 'incompatible', detail: 'backend does not speak protocol 1.0', session_active: false },
@@ -170,5 +221,10 @@ export function demoBackend(search: string): Backend {
     sentView: async () => sentView,
     close: log('close'),
     retry: log('retry'),
+    mediaNegotiate: async (kind) => {
+      console.info('[demo] media_negotiate', kind);
+      throw new Error('no media server in the demo');
+    },
+    mediaStatus: async (status) => console.info('[demo] media_status', status),
   };
 }

@@ -43,6 +43,7 @@
         "confidence": "medium",
         "evidence_class": "observable",
         "explanation": "An unsigned executable module that is not part of the game was found next to CS2 binaries.",
+        "advice": "Ask the player what the file is and which program put it there. Overlays and mods sometimes do; a system DLL name (dxgi.dll, d3d11.dll, version.dll) next to the game deserves a closer look on the shared screen.",
         "when": {
           "match": {
             "fact": "inventory.cs2.files",
@@ -74,6 +75,7 @@
         "confidence": "medium",
         "evidence_class": "heuristic",
         "explanation": "A file used by a known loader exists and Windows test-signing mode is enabled (unsigned drivers can load).",
+        "advice": "Ask why test-signing is on (driver development is the usual answer) and look at the loader file from the probe: its folder and dates. Ask the player to open that folder on the shared screen.",
         "when": {
           "all": [
             {

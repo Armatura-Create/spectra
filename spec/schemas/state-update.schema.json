@@ -53,7 +53,7 @@
           "minimum": 0
         },
         "streamed_index": {
-          "description": "Approximate (WebRTC exposes no monitor id, DESIGN §7.4).",
+          "description": "0-based; monitors are ordered left to right, then top to bottom. Absent when\nnothing is streamed or the client cannot tell which monitor it is (WebRTC\nexposes no monitor id, DESIGN §7.4).",
           "type": [
             "integer",
             "null"
@@ -71,15 +71,53 @@
       "type": "object",
       "properties": {
         "listening": {
+          "description": "The WHEP connection (the admin's voice) is up.",
           "type": "boolean"
         },
+        "microphone": {
+          "description": "The player's microphone (D42). Optional: a backend must accept its absence.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MicrophoneState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "publishing": {
+          "description": "The WHIP connection (screen and microphone) is up.",
           "type": "boolean"
         }
       },
       "required": [
         "publishing",
         "listening"
+      ]
+    },
+    "MicrophoneState": {
+      "description": "D42: the player talks by voice or only in the chat, and can mute.",
+      "oneOf": [
+        {
+          "description": "Sent to the admin.",
+          "type": "string",
+          "const": "on"
+        },
+        {
+          "description": "Muted by the player for now.",
+          "type": "string",
+          "const": "muted"
+        },
+        {
+          "description": "The player chose to answer in the chat only.",
+          "type": "string",
+          "const": "chat_only"
+        },
+        {
+          "description": "No microphone, or Windows denies access to it.",
+          "type": "string",
+          "const": "unavailable"
+        }
       ]
     },
     "Stage": {

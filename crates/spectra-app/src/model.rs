@@ -7,6 +7,8 @@
 use serde::Serialize;
 use spectra_core::display::DomainDisplay;
 use spectra_protocol::common::Stage;
+use spectra_protocol::events::IdentityStatus;
+use spectra_protocol::session::IceServer;
 
 /// Longest backend-provided name kept (community, admin).
 pub const MAX_NAME_CHARS: usize = 64;
@@ -18,6 +20,8 @@ pub const MAX_CHAT_LINES: usize = 200;
 pub const EXPIRY_WARNING_SECS: u64 = 300;
 /// The end screen closes the app after this many seconds (DESIGN §8.2 step 7).
 pub const CLOSE_AFTER_SECS: u32 = 5;
+/// Longest in-game code kept (D20; real ones are a few characters).
+pub const MAX_CODE_CHARS: usize = 32;
 
 /// Cuts untrusted text to `max` characters and drops control characters.
 pub fn clean(text: &str, max: usize) -> String {
@@ -42,6 +46,14 @@ pub struct Model {
     pub expires_in: Option<u64>,
     /// The backend warned, or less than five minutes are left.
     pub expiring: bool,
+    /// Live screen and voice (D7, D42), when the session uses them.
+    pub media: Option<MediaView>,
+    /// The backend records the stream: "● Recording" (DESIGN §7.4).
+    pub recording: bool,
+    /// Code for the in-game chat (D20), from the claim or `challenge_issued`.
+    pub challenge: Option<String>,
+    /// The admin's verdict on the binding (`identity_result`), shown without detail.
+    pub identity: Option<IdentityStatus>,
 }
 
 impl Default for Model {
@@ -55,6 +67,10 @@ impl Default for Model {
             chat: Vec::new(),
             expires_in: None,
             expiring: false,
+            media: None,
+            recording: false,
+            challenge: None,
+            identity: None,
         }
     }
 }
@@ -232,6 +248,30 @@ pub struct Admin {
     pub name: String,
     /// In the session right now (`admin_joined` / `admin_left`).
     pub present: bool,
+    /// `data:` URL of a small raster image from the backend's own origin.
+    pub avatar: Option<String>,
+}
+
+/// What the WebView needs to run the media (DESIGN §7.4). No URLs or tokens:
+/// the SDP goes through Rust.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MediaView {
+    /// For the peer connections (TURN credentials are short-lived).
+    pub ice_servers: Vec<IceServer>,
+    /// Monitors on this PC.
+    pub displays: u8,
+    /// The streamed one, 0-based left to right, when it can be told.
+    pub streamed: Option<u8>,
+    /// The admin asks for another monitor.
+    pub monitor_request: Option<MonitorRequest>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct MonitorRequest {
+    /// Grows with every request: the UI shows a request it has not dismissed.
+    pub seq: u32,
+    /// 0-based, left to right; `None`: any other monitor.
+    pub target: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -241,6 +281,10 @@ pub enum ChatKind {
     Player,
     AdminJoined,
     AdminLeft,
+    /// The admin asked for another monitor; `text` is its 1-based number or empty.
+    MonitorRequest,
+    /// The admin sent a code for the in-game chat.
+    Challenge,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mock_server::{Config, Running, SessionSpec};
+use spectra_core::media::MediaKind;
 use spectra_core::report::{ReportParts, build, unknown_environment};
 use spectra_core::retry::RetryPolicy;
 use spectra_core::scan::{Check, CheckOutcome, run_checks};
@@ -622,4 +623,101 @@ async fn heartbeat_stops_once_the_session_is_over() {
         .await
         .unwrap()
         .unwrap();
+}
+
+#[tokio::test]
+async fn media_signalling_carries_the_token_and_cleans_up() {
+    // Default media origin: the mock's own `/media/*`, answering with a stub SDP.
+    let server = mock_server::start(Config {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    })
+    .await
+    .unwrap();
+    let api = client(&server);
+    let (code, session) = start_session(&server, &api, ALL).await;
+    let id = session.session_id().to_owned();
+    assert!(session.has_media());
+
+    // Not SDP: refused before anything is sent.
+    assert!(
+        session
+            .media_negotiate(MediaKind::Publish, "hello")
+            .await
+            .is_err()
+    );
+    assert!(server.media_log(&code).is_empty());
+
+    let offer = "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n";
+    let answer = session
+        .media_negotiate(MediaKind::Publish, offer)
+        .await
+        .unwrap();
+    assert!(answer.starts_with("v=0"));
+    session
+        .media_negotiate(MediaKind::Listen, offer)
+        .await
+        .unwrap();
+    // A new offer replaces the previous connection: the old resource goes first.
+    session
+        .media_negotiate(MediaKind::Publish, offer)
+        .await
+        .unwrap();
+    session.media_hangup().await;
+
+    let log = server.media_log(&code);
+    assert_eq!(
+        log[..4],
+        [
+            format!("whip {id}"),
+            format!("whep {id}-admin"),
+            format!("delete whip {id}"),
+            format!("whip {id}"),
+        ]
+    );
+    let mut tail = log[4..].to_vec();
+    tail.sort();
+    assert_eq!(
+        tail,
+        [
+            format!("delete whep {id}-admin"),
+            format!("delete whip {id}")
+        ]
+    );
+
+    // The media token is required: the mock refuses a request without it.
+    let media = session.claim_response().media.clone().unwrap();
+    let raw = reqwest::Client::builder()
+        .tls_certs_only([reqwest::Certificate::from_pem(server.ca_pem.as_bytes()).unwrap()])
+        .build()
+        .unwrap();
+    let response = raw
+        .post(&media.whip_url)
+        .bearer_auth("not-the-token")
+        .header("Content-Type", "application/sdp")
+        .body(offer)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 401);
+}
+
+#[tokio::test]
+async fn sessions_without_live_media_have_no_media_endpoints() {
+    let server = server(Config::default()).await;
+    let api = client(&server);
+    let caps = Capabilities {
+        live_media: false,
+        recording: false,
+        ..ALL
+    };
+    let (_, session) = start_session(&server, &api, caps).await;
+    assert!(!session.has_media());
+    assert!(session.ice_servers().is_empty());
+    assert!(
+        session
+            .media_negotiate(MediaKind::Listen, "v=0\r\n")
+            .await
+            .is_err()
+    );
 }

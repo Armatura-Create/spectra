@@ -67,6 +67,10 @@ pub struct Rule {
     /// Required: every finding must explain itself.
     #[schemars(length(min = 1))]
     pub explanation: String,
+    /// What the admin should check next, in plain words (D43). Copied into the finding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1))]
+    pub advice: Option<String>,
     #[serde(default)]
     pub effect: Effect,
     pub when: Condition,

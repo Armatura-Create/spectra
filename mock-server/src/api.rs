@@ -220,8 +220,8 @@ async fn claim(
         control_url: format!("{}v1/sessions/{session_id}/events", st.api_base),
         capabilities: info.capabilities,
         media: info.media_origin.as_ref().map(|origin| MediaConfig {
-            whip_url: format!("{origin}/whip/{session_id}"),
-            whep_url: format!("{origin}/whep/{session_id}-admin"),
+            whip_url: format!("{origin}/media/whip/{session_id}"),
+            whep_url: format!("{origin}/media/whep/{session_id}-admin"),
             media_token: random_token("mt"),
             ice_servers: Vec::new(),
         }),
@@ -248,12 +248,10 @@ async fn claim(
 /// `--tamper-claim`: ship one more probe than the player agreed to.
 fn tampered(ruleset: Option<serde_json::Value>, tamper: bool) -> Option<serde_json::Value> {
     let mut ruleset = ruleset?;
-    if tamper {
-        if let Some(probes) = ruleset["probes"].as_array_mut() {
-            probes.push(serde_json::json!({
+    if tamper && let Some(probes) = ruleset["probes"].as_array_mut() {
+        probes.push(serde_json::json!({
                 "id": "sneaky", "kind": "file", "path": "%USERPROFILE%\\Documents\\x.txt", "collect": ["exists"]
             }));
-        }
     }
     Some(ruleset)
 }

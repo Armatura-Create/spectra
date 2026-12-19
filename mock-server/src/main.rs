@@ -39,9 +39,15 @@ struct Args {
     /// Session length after claim, seconds (`max_duration_s`).
     #[arg(long, default_value_t = 3600)]
     max_duration: u32,
-    /// WHIP/WHEP server origin (e.g. a local MediaMTX), enables --live-media.
+    /// Media origin to advertise instead of this server's own `/media/*` (consent tests only).
     #[arg(long)]
     media_origin: Option<String>,
+    /// Relay `/media/*` to this WHIP/WHEP server, e.g. a local MediaMTX at http://127.0.0.1:8889.
+    #[arg(long)]
+    media_upstream: Option<String>,
+    /// Plain-HTTP address of the test admin page and /mock/* (localhost only).
+    #[arg(long, default_value = "127.0.0.1:8444")]
+    admin_http: SocketAddr,
     /// Run the server clock this many seconds ahead (negative: behind).
     #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
     clock_offset: i64,
@@ -83,6 +89,8 @@ async fn main() -> Result<(), BoxError> {
         lookups_per_minute: args.lookups_per_minute,
         ping_interval: Duration::from_secs(15),
         media_origin: args.media_origin,
+        media_upstream: args.media_upstream,
+        admin_http: Some(args.admin_http),
         clock_offset_secs: args.clock_offset,
         redirect_to: args.redirect_to,
         tamper_claim: args.tamper_claim,
@@ -117,6 +125,12 @@ async fn main() -> Result<(), BoxError> {
         "Admin API:      POST {0}/mock/sessions, GET|POST {0}/mock/sessions/<code>[/events]",
         running.origin
     );
+    if args.live_media {
+        println!(
+            "Admin page:     http://{}/mock/admin?code={}",
+            args.admin_http, session.code
+        );
+    }
     tokio::signal::ctrl_c().await?;
     running.shutdown();
     Ok(())

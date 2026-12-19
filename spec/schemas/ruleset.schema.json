@@ -273,6 +273,14 @@
     "Rule": {
       "type": "object",
       "properties": {
+        "advice": {
+          "description": "What the admin should check next, in plain words (D43). Copied into the finding.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
         "category": {
           "type": "string"
         },

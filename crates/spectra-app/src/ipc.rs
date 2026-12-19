@@ -5,7 +5,10 @@ use std::sync::Arc;
 
 use tauri::State;
 
+use spectra_core::media::MediaKind;
+
 use crate::flow::{Flow, SentView};
+use crate::media_bridge::MediaStatus;
 use crate::model::Model;
 
 type FlowState<'a> = State<'a, Arc<Flow>>;
@@ -48,4 +51,19 @@ pub fn close(flow: FlowState<'_>) {
 #[tauri::command]
 pub fn retry(flow: FlowState<'_>) {
     flow.retry();
+}
+
+/// The WebView's SDP offer in, the media server's answer out (DESIGN §7.4).
+#[tauri::command]
+pub async fn media_negotiate(
+    flow: FlowState<'_>,
+    kind: MediaKind,
+    sdp: String,
+) -> Result<String, String> {
+    Arc::clone(&flow).media_negotiate(kind, sdp).await
+}
+
+#[tauri::command]
+pub fn media_status(flow: FlowState<'_>, status: MediaStatus) {
+    flow.media_status(status);
 }

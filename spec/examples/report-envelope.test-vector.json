@@ -72,7 +72,7 @@
       }
     ],
     "client": {
-      "binary_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "binary_sha256": "e285cdd85064e369f2a8abef7052b621d9e596b3a29a8aadba8070de08c566c0",
       "protocol": "1.0",
       "version": "0.1.0"
     },
@@ -104,6 +104,7 @@
     },
     "findings": [
       {
+        "advice": "Ask the player what the file is and which program put it there. Overlays and mods sometimes do; a system DLL name (dxgi.dll, d3d11.dll, version.dll) next to the game deserves a closer look on the shared screen.",
         "category": "game_integrity",
         "confidence": "medium",
         "evidence": [
@@ -291,12 +292,44 @@
             "size": 1048576,
             "version_info": null
           },
+          "is_client": false,
           "name": "cs2.exe",
           "owner_sid": "S-1-5-21-1-2-3-1001",
           "pid": 4120,
           "ppid": 3880,
           "session_id": 1,
           "started_at": "2026-12-18T11:41:00Z"
+        },
+        {
+          "command_line": "\"C:\\Users\\Player\\Downloads\\SPECTRA_cs.example.com_K7F2QX4M9PW3.exe\"",
+          "image": {
+            "created": "2026-12-18T11:58:12Z",
+            "modified": "2026-12-18T11:58:12Z",
+            "path": "C:\\Users\\Player\\Downloads\\SPECTRA_cs.example.com_K7F2QX4M9PW3.exe",
+            "sha256": "e285cdd85064e369f2a8abef7052b621d9e596b3a29a8aadba8070de08c566c0",
+            "sha256_skipped": null,
+            "signature": {
+              "issuer": null,
+              "kind": "none",
+              "signed_at": null,
+              "signer": null,
+              "status": "unsigned"
+            },
+            "size": 15401472,
+            "version_info": {
+              "company": "spectra",
+              "file_version": "0.1.0",
+              "original_filename": null,
+              "product": "SPECTRA"
+            }
+          },
+          "is_client": true,
+          "name": "SPECTRA_cs.example.com_K7F2QX4M9PW3.exe",
+          "owner_sid": "S-1-5-21-1-2-3-1001",
+          "pid": 6240,
+          "ppid": 3880,
+          "session_id": 1,
+          "started_at": "2026-12-18T11:58:20Z"
         }
       ],
       "usn": [
@@ -328,7 +361,7 @@
     "rules": {
       "backend_ruleset": {
         "id": "community.example",
-        "sha256": "7b5d47e81d18ec3b13f0323a1a77d267665f82f5e7d98807b1fd945bfc905cf6",
+        "sha256": "e00b4fe843063d4935fde00eecef457f7600a025c4b7b5747e02481ac272f442",
         "version": "2026.12.1"
       },
       "builtin_version": "2026.12.1",
@@ -347,6 +380,6 @@
     "alg": "Ed25519",
     "canonicalization": "JCS-RFC8785",
     "public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
-    "value": "7BcHDB_0pg_FCDrWq28iCPce4HhbUpO9ko7OKwG_d8spkusoFtmRd1mO55cM9FWMvjA4V6bcW93XaoZcc5hFAw"
+    "value": "MYdIGAXCJOXWdpOH-mS5RmIyyJsXtfhhm3uM_ltP8h411IRVVkaEs6FkD3kHcf-En6DfDbUfycSRKR7OLWdSDQ"
   }
 }

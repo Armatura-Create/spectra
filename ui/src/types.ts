@@ -64,7 +64,13 @@ export type ErrorKind =
   | 'upload_failed'
   | 'unexpected';
 
-export type ChatKind = 'admin' | 'player' | 'admin_joined' | 'admin_left';
+export type ChatKind =
+  | 'admin'
+  | 'player'
+  | 'admin_joined'
+  | 'admin_left'
+  | 'monitor_request'
+  | 'challenge';
 
 export interface ChatLine {
   kind: ChatKind;
@@ -82,15 +88,61 @@ export type Phase =
   | { phase: 'ended'; reason: EndedReason; report_sent: boolean; closing_in: number }
   | { phase: 'error'; error: ErrorKind; detail: string | null; session_active: boolean };
 
+/** Same shape as WebRTC `RTCIceServer`. */
+export interface IceServer {
+  urls: string[];
+  username?: string;
+  credential?: string;
+}
+
+export interface MonitorRequest {
+  /** Grows with every request from the admin. */
+  seq: number;
+  /** 0-based, left to right; null: any other monitor. */
+  target: number | null;
+}
+
+/** Live screen and voice (D7, D42). No URLs or tokens: the SDP goes through Rust. */
+export interface MediaView {
+  ice_servers: IceServer[];
+  displays: number;
+  /** 0-based, left to right, when Rust can tell which monitor is streamed. */
+  streamed: number | null;
+  monitor_request: MonitorRequest | null;
+}
+
+export type IdentityStatus = 'confirmed' | 'mismatch' | 'unavailable';
+
+export interface Admin {
+  name: string;
+  present: boolean;
+  /** `data:` URL of a raster image checked by Rust. */
+  avatar: string | null;
+}
+
 export type Model = Phase & {
   version: string;
   domain: DomainDisplay | null;
-  admin: { name: string; present: boolean } | null;
+  admin: Admin | null;
   chat_enabled: boolean;
   chat: ChatLine[];
   expires_in: number | null;
   expiring: boolean;
+  media: MediaView | null;
+  recording: boolean;
+  challenge: string | null;
+  identity: IdentityStatus | null;
 };
+
+/** `media_status` for Rust: what the admin sees in /state (D42). */
+export type MicrophoneState = 'on' | 'muted' | 'chat_only' | 'unavailable';
+
+export interface MediaStatus {
+  publishing: boolean;
+  listening: boolean;
+  microphone: MicrophoneState;
+  screen: { label: string; width: number; height: number; seq: number } | null;
+}
 
 /** A probe the backend asked for (spec/schemas/ruleset.schema.json). */
 export interface ProbeDef {

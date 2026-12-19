@@ -48,11 +48,14 @@ export function SessionHeader({
   domain,
   sent,
   left,
+  recording = false,
   onEnd,
 }: {
   domain: DomainDisplay | null;
   sent: boolean;
   left: number | null;
+  /** "● Recording" while the backend records the stream (DESIGN §7.4). */
+  recording?: boolean;
   onEnd: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -66,6 +69,12 @@ export function SessionHeader({
         <span className="status status-running">
           <span className="dot" />
           {t('top.running')}
+        </span>
+      )}
+      {recording && (
+        <span className="status status-rec" role="status">
+          <span className="dot" />
+          {t('live.recording')}
         </span>
       )}
       <span className="spacer" />

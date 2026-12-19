@@ -10,7 +10,7 @@ use spectra_protocol::report::Report;
 use spectra_protocol::rules::Ruleset;
 use spectra_protocol::session::{
     ClaimRequest, ClaimResponse, Consent, ConsentItem, DISCOVERY_PATH, Discovery, EndReason,
-    EndRequest, PlayerChatMessage, SessionInfo, StateUpdate, verify_claim,
+    EndRequest, IceServer, PlayerChatMessage, SessionInfo, StateUpdate, verify_claim,
 };
 use spectra_protocol::session_source::SessionSource;
 use spectra_protocol::signing::SessionKey;
@@ -21,6 +21,7 @@ use url::Url;
 
 use crate::api::{ApiClient, decode};
 use crate::error::CoreError;
+use crate::media::{self, MediaKind, MediaLink};
 use crate::retry::{jittered, retry};
 use crate::scan::{SCAN_BUDGET, ScanRequest};
 use crate::{report, sse};
@@ -31,6 +32,8 @@ const RESOLVE_BUDGET: Duration = Duration::from_secs(60);
 const STATE_BUDGET: Duration = Duration::from_secs(10);
 /// Budget for `end` (best effort on the way out).
 const END_BUDGET: Duration = Duration::from_secs(10);
+/// Budget for deleting a WHIP/WHEP resource (best effort on the way out).
+const HANGUP_BUDGET: Duration = Duration::from_secs(3);
 
 /// Everything shown on the consent screen.
 #[derive(Debug, Clone)]
@@ -108,6 +111,7 @@ pub async fn claim(
     let checked = verify_claim(&resolved.info, &resolved.api_base, &claim);
     let session = ActiveSession {
         deadline: Instant::now() + Duration::from_secs(u64::from(resolved.info.max_duration_s)),
+        media: claim.media.clone().and_then(MediaLink::new),
         control_url: Url::parse(&claim.control_url).unwrap_or_else(|_| resolved.api_base.clone()),
         ruleset: checked.as_ref().ok().cloned().flatten(),
         client,
@@ -142,6 +146,8 @@ pub struct ActiveSession {
     control_url: Url,
     /// Claim time + `max_duration_s`: no retries past this point.
     deadline: Instant,
+    /// WHIP/WHEP endpoints when the session uses `live_media`.
+    media: Option<MediaLink>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,10 +284,10 @@ impl ActiveSession {
                 let state = latest.borrow_and_update().clone();
                 // Transient failures are tolerated (the next beat repeats the state);
                 // a permanent one (session ended or expired: 410) stops the heartbeat.
-                if let Err(error) = session.post_state(&state).await {
-                    if !error.is_retryable() {
-                        break;
-                    }
+                if let Err(error) = session.post_state(&state).await
+                    && !error.is_retryable()
+                {
+                    break;
                 }
                 tokio::select! {
                     changed = latest.changed() => if changed.is_err() { break },
@@ -289,6 +295,81 @@ impl ActiveSession {
                 }
             }
         })
+    }
+
+    /// ICE servers for the WebView's peer connections (TURN credentials are
+    /// short-lived, DESIGN §7.4); empty without live media.
+    pub fn ice_servers(&self) -> &[IceServer] {
+        self.media
+            .as_ref()
+            .map_or(&[], |m| m.config.ice_servers.as_slice())
+    }
+
+    pub fn has_media(&self) -> bool {
+        self.media.is_some()
+    }
+
+    /// One WHIP/WHEP exchange: the WebView's offer in, the media server's answer
+    /// out. A previous resource of the same kind is deleted first: a new offer
+    /// replaces the connection.
+    pub async fn media_negotiate(&self, kind: MediaKind, offer: &str) -> Result<String, CoreError> {
+        let link = self
+            .media
+            .as_ref()
+            .ok_or_else(|| CoreError::Decode("this session has no live media".into()))?;
+        if self.is_past_deadline() {
+            return Err(CoreError::Decode("the session is over".into()));
+        }
+        media::check_offer(offer)?;
+        let token = link.config.media_token.as_str();
+        if let Some(old) = link.take_resource(kind) {
+            let _ = self
+                .client
+                .delete_resource(&old, token, HANGUP_BUDGET)
+                .await;
+        }
+        let endpoint = link.endpoint(kind);
+        let (answer, location) = self.client.post_sdp(endpoint, token, offer).await?;
+        media::check_answer(&answer)?;
+        link.set_resource(
+            kind,
+            location.and_then(|l| media::resource_url(endpoint, &l)),
+        );
+        Ok(answer)
+    }
+
+    /// Deletes both media resources (best effort, a few seconds at most).
+    pub async fn media_hangup(&self) {
+        let Some(link) = &self.media else {
+            return;
+        };
+        let token = link.config.media_token.as_str();
+        let publish = link.take_resource(MediaKind::Publish);
+        let listen = link.take_resource(MediaKind::Listen);
+        let delete = |url: Option<Url>| async move {
+            if let Some(url) = url {
+                let _ = self
+                    .client
+                    .delete_resource(&url, token, HANGUP_BUDGET)
+                    .await;
+            }
+        };
+        tokio::join!(delete(publish), delete(listen));
+    }
+
+    /// The admin's avatar as a `data:` URL, if the session info names one on the
+    /// backend's own origin (the client contacts no other host, AGENTS.md §4.11).
+    pub async fn admin_avatar(&self) -> Option<String> {
+        let url = Url::parse(self.resolved.info.admin.avatar_url.as_deref()?).ok()?;
+        if !media::same_origin(&url, &self.resolved.api_base) {
+            return None;
+        }
+        let bytes = self
+            .client
+            .get_bytes(url, media::MAX_AVATAR_BYTES)
+            .await
+            .ok()?;
+        media::avatar_data_url(&bytes)
     }
 
     /// Control channel with automatic reconnection and `Last-Event-ID` replay.

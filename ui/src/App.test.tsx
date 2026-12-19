@@ -5,6 +5,7 @@ import { App } from './App';
 import { samples, sentView } from './demo';
 import { I18nProvider, type Locale } from './i18n';
 import type { Backend } from './ipc';
+import { fakeMedia, type FakeMedia } from './media/fakes';
 import { RELEASES_URL } from './screens/ErrorScreen';
 import type { Model } from './types';
 
@@ -30,16 +31,18 @@ function backend(model: Model): Backend & { push: (m: Model) => void; confirmEnd
     sentView: vi.fn(async () => sentView),
     close: vi.fn(async () => undefined),
     retry: vi.fn(async () => undefined),
+    mediaNegotiate: vi.fn(async () => 'v=0\r\n'),
+    mediaStatus: vi.fn(async () => undefined),
     push: (m: Model) => listeners.forEach((l) => l(m)),
     confirmEnd: () => confirm(),
   };
 }
 
-async function show(name: string, locale: Locale = 'ru', patch: Partial<Model> = {}) {
+async function show(name: string, locale: Locale = 'ru', patch: Partial<Model> = {}, media: FakeMedia = fakeMedia()) {
   const b = backend({ ...samples[name]!, ...patch } as Model);
   render(
     <I18nProvider initial={locale}>
-      <App backend={b} />
+      <App backend={b} platform={media.platform} />
     </I18nProvider>,
   );
   await waitFor(() => expect(b.model).toHaveBeenCalled());
@@ -187,5 +190,65 @@ describe('end and errors', () => {
     const b = await show('error-network');
     fireEvent.click(await screen.findByRole('button', { name: 'Повторить' }));
     expect(b.retry).toHaveBeenCalled();
+  });
+});
+
+describe('live media (P8)', () => {
+  it('sets up the call while the scan runs, then shows the call panel', async () => {
+    const media = fakeMedia();
+    await show('live-setup', 'ru', {}, media);
+    expect(await screen.findByRole('heading', { name: 'Подключение к админу' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Голосом/ })).toHaveProperty('checked', true);
+    expect(screen.getByRole('meter', { name: 'Уровень микрофона' })).toBeTruthy();
+    expect(screen.getByText(/Проверка системы идёт параллельно · этап 3 из 9/)).toBeTruthy();
+    expect(screen.getByText('Админ ещё не подключился')).toBeTruthy();
+    expect(screen.getByText('Экран пока не показан')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Показать экран' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Подключение к админу' })).toBeNull());
+    // Back to the usual scan screen; the panel says which monitor is shown.
+    expect(screen.getByRole('heading', { name: 'Проверяем систему' })).toBeTruthy();
+    expect(screen.getByText('Показан монитор 1 из 2')).toBeTruthy();
+  });
+
+  it('explains a window chosen instead of a screen', async () => {
+    const media = fakeMedia();
+    media.nextPick = 'window';
+    await show('live-setup', 'ru', {}, media);
+    fireEvent.click(await screen.findByRole('button', { name: 'Показать экран' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByText(/Это окно программы, а нужен весь экран/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Выбрать снова' })).toBeTruthy();
+  });
+
+  it('the microphone button mutes and says so', async () => {
+    await show('live');
+    fireEvent.click(await screen.findByRole('button', { name: 'Показать экран' }));
+    const mic = await screen.findByRole('button', { name: 'Микрофон' });
+    expect(mic.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(mic);
+    expect((await screen.findByRole('button', { name: 'Микрофон выкл' })).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByText('Запись')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Отчёт отправлен · админ на связи' })).toBeTruthy();
+  });
+
+  it("shows the admin's monitor request until a new screen or Hide", async () => {
+    await show('live-switch');
+    fireEvent.click(await screen.findByRole('button', { name: 'Показать экран' }));
+    expect(await screen.findByRole('heading', { name: 'Админ просит показать монитор 2' })).toBeTruthy();
+    expect(screen.getByText(/Сейчас показан монитор 1 из 2/)).toBeTruthy();
+    expect(screen.getByText('16:52 · админ попросил показать монитор 2', { exact: false })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Скрыть' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Админ просит показать монитор 2' })).toBeNull());
+  });
+
+  it('shows the in-game code and the result without detail', async () => {
+    const b = await show('live-challenge');
+    expect(await screen.findByText('K7F2QX')).toBeTruthy();
+    expect(screen.getByText('Ждём, когда админ увидит код в игре.')).toBeTruthy();
+    act(() => b.push({ ...samples['live-challenge']!, identity: 'confirmed' } as Model));
+    expect(await screen.findByText('Привязка подтверждена')).toBeTruthy();
+    act(() => b.push({ ...samples['live-challenge']!, identity: 'mismatch' } as Model));
+    expect(await screen.findByText('Не удалось подтвердить')).toBeTruthy();
   });
 });

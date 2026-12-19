@@ -1,6 +1,6 @@
 {
   "id": "builtin",
-  "version": "2026.12.3",
+  "version": "2026.12.4",
   "rules": [
     {
       "id": "builtin/elevated-with-another-account",
@@ -11,6 +11,7 @@
       "confidence": "high",
       "evidence_class": "observable",
       "explanation": "UAC was approved with credentials of a different Windows account than the one running the desktop. The client read the player's profile explicitly, but the admin should know who approved the elevation.",
+      "advice": "Ask who entered the administrator password. On a home PC it is often a parent's account, on a club PC an operator's. The scan still read the player's own profile, so the other results are not affected.",
       "when": { "match": { "fact": "environment.elevation", "where": [ { "field": "mode", "is": { "eq": "other_account" } } ] } }
     },
     {
@@ -22,6 +23,7 @@
       "confidence": "high",
       "evidence_class": "indicator",
       "explanation": "Test-signing lets Windows load drivers that are not signed by Microsoft. It is used by developers and by kernel cheats alike.",
+      "advice": "Ask why test-signing is on: driver developers have a reason, regular players rarely do. Look for a loaded unsigned driver among the other findings: together they are a strong sign of a kernel cheat.",
       "when": { "match": { "fact": "environment.security", "where": [ { "field": "test_signing", "is": { "eq": true } } ] } }
     },
     {
@@ -33,6 +35,7 @@
       "confidence": "high",
       "evidence_class": "indicator",
       "explanation": "Microsoft's blocklist of known-vulnerable drivers is off, which makes loading an exploitable driver (BYOVD) easier. Some systems have it off by default.",
+      "advice": "Weak on its own: the blocklist is off by default on many Windows 10 and some Windows 11 systems. Give it weight only together with driver findings.",
       "when": { "match": { "fact": "environment.security", "where": [ { "field": "vulnerable_driver_blocklist", "is": { "eq": false } } ] } }
     },
     {
@@ -44,6 +47,7 @@
       "confidence": "high",
       "evidence_class": "indicator",
       "explanation": "Secure Boot is disabled. Common on older or custom systems; it also removes a barrier for boot-level and kernel cheats.",
+      "advice": "For information only: many PCs run without Secure Boot. Give it weight only together with kernel or driver findings.",
       "when": { "match": { "fact": "environment.security", "where": [ { "field": "secure_boot", "is": { "eq": false } } ] } }
     },
     {
@@ -55,6 +59,7 @@
       "confidence": "medium",
       "evidence_class": "observable",
       "explanation": "Valve ships a few tool libraries next to cs2.exe without a signature (texture compressors and the Qt docking library of the Workshop Tools). They are hidden from the unsigned-module rules by exact name and folder; a file that only borrows one of these names is not otherwise checked.",
+      "advice": "Nothing to do: these files belong to the game. They are listed so you know why they are not reported as suspicious.",
       "effect": "suppress",
       "when": { "match": { "fact": "inventory.cs2.files", "where": [
         { "field": "signature.status", "is": { "eq": "unsigned" } },
@@ -69,6 +74,7 @@
       "confidence": "medium",
       "evidence_class": "observable",
       "explanation": "An executable file without a valid signature sits next to the game's binaries. Game files are signed by Valve; DLL proxying (e.g. a fake dxgi.dll) is a common injection technique. Overlays and mods can also cause this.",
+      "advice": "Ask the player what the file is and which program put it there; ask them to open the game folder on the shared screen. A system DLL name next to cs2.exe (dxgi.dll, d3d11.dll, version.dll, winmm.dll) is a classic injection trick; overlays and mods are the usual innocent cause.",
       "when": { "match": { "fact": "inventory.cs2.files", "where": [ { "field": "signature.status", "is": { "in": ["unsigned", "invalid"] } } ] } }
     },
     {
@@ -80,6 +86,7 @@
       "confidence": "high",
       "evidence_class": "observable",
       "explanation": "The -insecure flag disables VAC for the game session. It has legitimate uses offline, but on a VAC-secured server check it is unusual.",
+      "advice": "Ask the player to open the CS2 launch options in Steam on the shared screen. There is no reason to keep -insecure for matchmaking or VAC-secured community servers.",
       "when": {
         "any": [
           { "match": { "fact": "inventory.processes", "where": [
@@ -92,14 +99,16 @@
     },
     {
       "id": "builtin/unsigned-process-from-user-folder",
-      "version": 1,
+      "version": 2,
       "title": "Unsigned program running from a user folder",
       "category": "processes",
       "severity": "medium",
       "confidence": "low",
       "evidence_class": "heuristic",
       "explanation": "A running program without a valid signature started from Downloads, Desktop, AppData or Temp. Loaders often run from there — so do many small legitimate tools.",
+      "advice": "Look at the program names in the evidence and ask the player what each one is. Installers, game launchers and small utilities often run unsigned from these folders; random names, and programs that also appear in other findings, deserve questions.",
       "when": { "match": { "fact": "inventory.processes", "where": [
+        { "field": "is_client", "is": { "eq": false } },
         { "field": "image.signature.status", "is": { "in": ["unsigned", "invalid"] } },
         { "field": "image.path", "is": { "regex": "(?i)\\\\(users\\\\[^\\\\]+\\\\(appdata|downloads|desktop)|windows\\\\temp)\\\\" } } ] } }
     },
@@ -112,6 +121,7 @@
       "confidence": "high",
       "evidence_class": "indicator",
       "explanation": "Windows was started with kernel debugging enabled. It weakens kernel protections and is used to load or inspect kernel code; outside driver development it is unusual on a gaming PC.",
+      "advice": "Ask why kernel debugging is on: outside driver development there is rarely a reason. Look for driver findings in the same report.",
       "when": { "match": { "fact": "environment.security", "where": [ { "field": "kernel_debug", "is": { "eq": true } } ] } }
     },
     {
@@ -123,6 +133,7 @@
       "confidence": "high",
       "evidence_class": "observable",
       "explanation": "Windows loads in-memory copies of storage drivers named dump_*.sys and hiber_*.sys for crash dumps and hibernation; they never exist as files. They are hidden from the missing-driver-file rule.",
+      "advice": "Nothing to do: this is how Windows works. They are listed so you know why these drivers are not reported as missing.",
       "effect": "suppress",
       "when": { "match": { "fact": "inventory.drivers", "where": [
         { "field": "file_missing", "is": { "eq": true } },
@@ -137,6 +148,7 @@
       "confidence": "medium",
       "evidence_class": "observable",
       "explanation": "A driver running in the kernel has no valid signature on disk. 64-bit Windows normally refuses such drivers unless test-signing is on or a vulnerable signed driver was used to load it; kernel cheats rely on exactly that.",
+      "advice": "Treat as serious. Search the driver name from the evidence on the internet and ask the player which program installed it. Kernel cheats need exactly this; old hardware utilities sometimes do it too.",
       "when": { "match": { "fact": "inventory.drivers", "where": [
         { "field": "loaded", "is": { "eq": true } },
         { "field": "image.signature.status", "is": { "in": ["unsigned", "invalid"] } } ] } }
@@ -150,6 +162,7 @@
       "confidence": "medium",
       "evidence_class": "indicator",
       "explanation": "A driver is loaded, but its file no longer exists. Loaders often delete the driver file right after loading it to hide it. Hardware monitoring tools (CPU-Z and utilities built on it) do the same, and driver updates without a restart can also cause this.",
+      "advice": "Look at the driver name: monitoring tools (CPU-Z, HWiNFO, GPU-Z and vendor utilities) do this and are harmless. Ask which monitoring or tuning software the player uses; a random name with no such software deserves questions.",
       "when": { "match": { "fact": "inventory.drivers", "where": [
         { "field": "loaded", "is": { "eq": true } },
         { "field": "file_missing", "is": { "eq": true } } ] } }
@@ -163,6 +176,7 @@
       "confidence": "low",
       "evidence_class": "heuristic",
       "explanation": "A driver (loaded or installed as a service) lives, or lived, in Downloads, Desktop, AppData or Temp. Loaders drop vulnerable or cheat drivers there; so do hardware monitoring tools (CPU-Z and the vendor utilities built on it extract their driver into Windows\\Temp and delete it after loading). Check the file name and the software installed.",
+      "advice": "Look at the file name: HWiNFO, CPU-Z, GPU-Z, MSI Afterburner and similar tools extract their drivers into Temp. Ask the player which of them they ran; random or misspelled names deserve questions.",
       "when": { "match": { "fact": "inventory.drivers", "where": [
         { "field": "image.path", "is": { "regex": "(?i)\\\\(users\\\\[^\\\\]+\\\\(appdata|downloads|desktop)|windows\\\\temp)\\\\" } } ] } }
     },
@@ -175,6 +189,7 @@
       "confidence": "high",
       "evidence_class": "indicator",
       "explanation": "Windows recorded that an event log was cleared within the inventory window. Clearing logs removes traces of driver installs and other activity; some cleanup tools do it too.",
+      "advice": "Ask whether the player used a cleanup or \"PC optimizer\" tool. A log cleared shortly before the check is suspicious, especially together with other cleanup signs (empty Prefetch, recreated change journal).",
       "when": { "match": { "fact": "inventory.eventlog", "where": [
         { "field": "event_id", "is": { "in": [1102, 104] } },
         { "field": "provider", "is": { "eq": "Microsoft-Windows-Eventlog" } } ] } }
@@ -188,6 +203,7 @@
       "confidence": "high",
       "evidence_class": "indicator",
       "explanation": "Prefetch (EnablePrefetcher = 0) or the SysMain service is disabled, so Windows keeps no record of program launches. \"PC optimization\" guides recommend this too.",
+      "advice": "Weak on its own: many tuning guides switch Prefetch off. It means the launch history is missing, so rely more on the other checks.",
       "when": { "match": { "fact": "checks", "where": [
         { "field": "id", "is": { "eq": "history.prefetch" } },
         { "field": "limitations", "is": { "in": ["prefetch_disabled", "sysmain_disabled"] } } ] } }
@@ -201,6 +217,7 @@
       "confidence": "medium",
       "evidence_class": "indicator",
       "explanation": "The Prefetch folder holds no records. With Prefetch on, Windows refills it within minutes of use, so an empty folder usually means it was just cleared or Prefetch is off.",
+      "advice": "Ask whether the player cleaned the PC recently, and with what. Prefetch refills within minutes of normal use, so an empty folder right before a check usually means it was cleared on purpose.",
       "when": { "match": { "fact": "checks", "where": [
         { "field": "id", "is": { "eq": "history.prefetch" } },
         { "field": "limitations", "is": { "eq": "prefetch_empty" } } ] } }
@@ -214,6 +231,7 @@
       "confidence": "low",
       "evidence_class": "indicator",
       "explanation": "The change journal of a volume was created within the inventory window, which erases the earlier record of file changes. Deleting and recreating it is a known cleanup trick; disk tools and reinstalls also recreate it.",
+      "advice": "Ask whether Windows was reinstalled, a disk tool was used or a new drive was added recently. Without such a reason, a fresh journal together with other cleanup signs is suspicious.",
       "when": { "match": { "fact": "checks", "where": [
         { "field": "id", "is": { "eq": "history.usn" } },
         { "field": "limitations", "is": { "eq": "usn_journal_created_in_window" } } ] } }
@@ -227,6 +245,7 @@
       "confidence": "medium",
       "evidence_class": "indicator",
       "explanation": "Microsoft Defender skips a folder under Downloads, Desktop, AppData or Temp. Cheat loaders ask users to add such exclusions; so do some games' mod tools.",
+      "advice": "Look at the excluded folders in the Defender part of the report and ask what each one is for. Development tools (Android SDK, Gradle, IDEs) are common and harmless; a random folder in Downloads or Temp is not.",
       "when": { "match": { "fact": "inventory.defender", "where": [
         { "field": "path_exclusions", "is": { "regex": "(?i)\\\\(users\\\\[^\\\\]+\\\\(appdata|downloads|desktop)|windows\\\\temp)(\\\\|$)" } } ] } }
     },
@@ -239,6 +258,7 @@
       "confidence": "low",
       "evidence_class": "indicator",
       "explanation": "Real-time protection is disabled in the registry. Often another antivirus replaces Defender; turning protection off is also a common step before running a loader.",
+      "advice": "Ask which antivirus the player uses: Defender switches itself off when another one is installed. No antivirus at all proves nothing by itself.",
       "when": { "match": { "fact": "inventory.defender", "where": [ { "field": "realtime_protection", "is": { "eq": false } } ] } }
     },
     {
@@ -250,6 +270,7 @@
       "confidence": "medium",
       "evidence_class": "heuristic",
       "explanation": "Both indicators at once: VAC disabled for the session and an unsigned module in the game directory. Each alone has innocent explanations; together they are a typical injection setup.",
+      "advice": "Treat as serious. Ask the player to show the game folder and the launch options on the shared screen and to explain both. Check the file named in the related finding before you decide.",
       "when": { "all": [ { "finding": "builtin/cs2-insecure-launch" }, { "finding": "builtin/unsigned-module-in-cs2-dir" } ] }
     }
   ]

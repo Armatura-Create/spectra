@@ -18,6 +18,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/mock/sessions", post(create))
         .route("/mock/sessions/{code}", get(inspect))
         .route("/mock/sessions/{code}/events", post(push_event))
+        .route("/mock/sessions/{code}/report", get(report))
         .with_state(state)
 }
 
@@ -56,6 +57,18 @@ async fn inspect(
         chats: s.chats.clone(),
         events_sent: s.events.len(),
     }))
+}
+
+/// The stored report exactly as received (signature verified): what an admin
+/// panel would show, findings with severity and confidence included.
+async fn report(
+    State(st): State<Arc<AppState>>,
+    Path(code): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let store = st.lock();
+    let session = store.sessions.get(&code).ok_or(StatusCode::NOT_FOUND)?;
+    let stored = session.report.as_ref().ok_or(StatusCode::NOT_FOUND)?;
+    Ok(Json(stored.report.clone()))
 }
 
 /// Body: canonical event JSON, e.g. `{"event":"admin_joined","data":{"display_name":"Alex"}}`.

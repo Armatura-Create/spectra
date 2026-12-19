@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SPECTRA mock admin</title>
+<style>
+  body { margin: 0; padding: 20px 28px; background: #0d1117; color: #e6edf3; font: 14px/1.5 system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  h2 { margin: 0 0 10px; font-size: 15px; }
+  h3 { margin: 6px 0 8px; font-size: 15px; }
+  p { margin: 0 0 8px; }
+  small, .muted { color: #a3aebb; }
+  .small { font-size: 12px; }
+  .mono { font: 12px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
+  .strong { font-weight: 600; }
+  .ok { color: #56d364; }
+  .bad { color: #ff8a8f; }
+  .warn { color: #f2c14e; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  section { margin-top: 16px; padding: 14px 16px; background: #151b23; border: 1px solid #2a3441; border-radius: 10px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  input { min-height: 32px; padding: 0 8px; background: #0a0e14; color: #e6edf3; border: 1px solid #2a3441; border-radius: 6px; }
+  button { min-height: 32px; padding: 0 12px; background: #1f6feb; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  button.secondary { background: #1c2430; border: 1px solid #2a3441; }
+  button.danger { background: #8e2a30; }
+  button[aria-pressed="true"] { background: #1f6feb; border-color: #1f6feb; }
+  video { width: 100%; max-height: 52vh; background: #000; border-radius: 8px; }
+  .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  pre { margin: 0; white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; color: #c9d1d9; max-height: 260px; overflow: auto; }
+  meter { width: 140px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 6px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid #222b36; }
+  th { color: #a3aebb; font-weight: 600; font-size: 12px; }
+  ul.plain { list-style: none; margin: 0 0 8px; padding: 0; }
+  ul.plain > li { margin: 4px 0; }
+
+  /* report */
+  .summary { padding: 12px 14px; border-radius: 8px; border: 1px solid; margin-bottom: 10px; }
+  .summary-text { font-size: 15px; font-weight: 600; }
+  .tone-serious { background: #2a1517; border-color: #8e2a30; }
+  .tone-check { background: #2a2414; border-color: #7a6220; }
+  .tone-clean { background: #13241a; border-color: #2c6b3f; }
+  .counts { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 8px; }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid #2a3441; background: #1c2430; white-space: nowrap; }
+  .chip.sev { font-weight: 700; border-color: transparent; }
+  .sev-critical { background: #8e2a30; color: #fff; }
+  .sev-high { background: #6b2226; color: #ffd7d9; }
+  .sev-medium { background: #5c4a12; color: #ffe8a3; }
+  .sev-low { background: #24303d; color: #c9d1d9; }
+  .sev-info { background: #1c2430; color: #a3aebb; }
+  .warn-chip { background: #3a3014; border-color: #7a6220; color: #ffe8a3; }
+  details.legend, details.group { margin: 10px 0; }
+  details > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+  details.legend { padding: 8px 12px; border: 1px dashed #2a3441; border-radius: 8px; }
+  article.finding { margin: 10px 0; padding: 12px 14px; background: #10161e; border: 1px solid #2a3441; border-left-width: 4px; border-radius: 8px; }
+  article.sev-critical, article.sev-high { background: #10161e; color: inherit; border-left-color: #ff8a8f; }
+  article.sev-medium { background: #10161e; color: inherit; border-left-color: #f2c14e; }
+  article.sev-low, article.sev-info { background: #10161e; color: inherit; border-left-color: #4b5a6b; }
+  .finding-head { display: flex; gap: 6px; flex-wrap: wrap; }
+  .label { margin-top: 6px; color: #a3aebb; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .advice { margin: 8px 0; padding: 8px 12px; background: #132235; border-radius: 6px; }
+  .advice p { margin: 2px 0 0; }
+  li.evidence { padding: 6px 10px; background: #0a0e14; border-radius: 6px; }
+  details.raw summary { font-weight: 400; font-size: 12px; color: #a3aebb; }
+  .status-completed { color: #56d364; }
+  .status-partial, .status-unavailable, .status-skipped { color: #f2c14e; }
+  .status-failed { color: #ff8a8f; }
+
+  /* chat */
+  #chat-log { max-height: 240px; overflow: auto; margin-bottom: 8px; }
+  #chat-log div { padding: 3px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .who { display: inline-block; min-width: 72px; margin-right: 8px; color: #a3aebb; font-size: 12px; }
+  .who-player { color: #79c0ff; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 data-i18n="title">SPECTRA mock admin</h1>
+    <p class="muted" data-i18n="intro"></p>
+  </div>
+  <div class="row" role="group" aria-label="Language">
+    <button class="secondary" data-lang="ru">RU</button>
+    <button class="secondary" data-lang="en">EN</button>
+  </div>
+</header>
+
+<section>
+  <div class="row">
+    <label for="code" data-i18n="code_label"></label>
+    <input id="code" size="16">
+    <button id="load" class="secondary" data-i18n="load"></button>
+    <span id="session" class="muted"></span>
+  </div>
+</section>
+
+<div class="grid">
+  <section>
+    <h2 data-i18n="screen_h"></h2>
+    <video id="screen" autoplay playsinline></video>
+    <div class="row">
+      <button id="join" data-i18n="join"></button>
+      <button id="leave" class="secondary" data-i18n="leave"></button>
+      <label><input type="checkbox" id="mute"> <span data-i18n="mute"></span></label>
+      <span><span data-i18n="my_mic"></span> <meter id="level" min="0" max="1" value="0"></meter></span>
+    </div>
+    <div id="media" class="muted"></div>
+  </section>
+  <section>
+    <h2 data-i18n="state_h"></h2>
+    <pre id="state">—</pre>
+  </section>
+</div>
+
+<section>
+  <h2 data-i18n="report_h"></h2>
+  <div id="report" class="muted"></div>
+</section>
+
+<section>
+  <h2 data-i18n="chat_h"></h2>
+  <div id="chat-log" class="muted"></div>
+  <div class="row">
+    <input id="chat" size="60" maxlength="1000" data-i18n-placeholder="chat_placeholder">
+    <button id="send" data-i18n="send"></button>
+  </div>
+</section>
+
+<section>
+  <h2 data-i18n="events_h"></h2>
+  <div class="row">
+    <label for="target" data-i18n="monitor_label"></label>
+    <input id="target" type="number" min="1" max="16" size="4">
+    <button id="switch" data-i18n="switch"></button>
+  </div>
+  <div class="row">
+    <button id="rec-on" class="secondary" data-i18n="rec_on"></button>
+    <button id="rec-off" class="secondary" data-i18n="rec_off"></button>
+    <button id="expiring" class="secondary" data-i18n="expiring"></button>
+  </div>
+  <div class="row">
+    <label for="challenge" data-i18n="challenge_label"></label>
+    <input id="challenge" value="K7F2QX" size="10">
+    <button id="issue" data-i18n="issue"></button>
+    <span class="muted" data-i18n="identity_label"></span>
+    <button class="secondary" data-identity="confirmed" data-i18n="identity_confirmed"></button>
+    <button class="secondary" data-identity="mismatch" data-i18n="identity_mismatch"></button>
+    <button class="secondary" data-identity="unavailable" data-i18n="identity_unavailable"></button>
+  </div>
+  <div class="row">
+    <button id="end" class="danger" data-i18n="end"></button>
+  </div>
+</section>
+
+<section>
+  <h2 data-i18n="log_h"></h2>
+  <pre id="log"></pre>
+</section>
+<script src="/mock/admin-i18n.js"></script>
+<script src="/mock/admin-report.js"></script>
+<script src="/mock/admin.js"></script>
+</body>
+</html>

@@ -5,7 +5,7 @@ members = ["crates/spectra-app", "crates/spectra-collect", "crates/spectra-core"
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.92"
 repository = "https://github.com/Armatura-Create/spectra"
 # No workspace-wide license: client crates declare GPL-3.0-only, contract crates Apache-2.0 (D19, D33).
 

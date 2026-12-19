@@ -157,6 +157,9 @@ fn own_process_is_listed_with_its_image() {
     );
     // Unsigned image (D28): its command line is collected.
     assert!(entry.command_line.is_some());
+    // D44: the client marks itself, and only itself.
+    assert!(entry.is_client);
+    assert_eq!(processes.value.iter().filter(|p| p.is_client).count(), 1);
 }
 
 #[test]

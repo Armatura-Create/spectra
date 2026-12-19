@@ -8,21 +8,26 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use spectra_core::media::MediaKind;
 use spectra_core::session::{self, ActiveSession, Resolved};
 use spectra_core::{ApiClient, CoreError};
 use spectra_protocol::common::{ClientInfo, Stage};
 use spectra_protocol::events::{ControlEvent, SessionEndedReason};
 use spectra_protocol::problem::ProblemCode;
 use spectra_protocol::report::Report;
-use spectra_protocol::session::{ConsentItem, DiscoveryError, EndReason, StageStatus, StateUpdate};
+use spectra_protocol::session::{
+    ConsentItem, DiscoveryError, DisplayState, EndReason, MediaState, StageStatus, StateUpdate,
+};
 use spectra_protocol::session_source::SessionSource;
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
+use crate::media_bridge::{self, MediaStatus};
 use crate::model::{
     Admin, ChatKind, ChatLine, ConsentView, EXPIRY_WARNING_SECS, EndedReason, ErrorKind,
-    MAX_CHAT_CHARS, MAX_NAME_CHARS, Model, Phase, ScanView, clean,
+    MAX_CHAT_CHARS, MAX_CODE_CHARS, MAX_NAME_CHARS, MediaView, Model, MonitorRequest, Phase,
+    ScanView, clean,
 };
 
 pub type Emit = Arc<dyn Fn(&Model) + Send + Sync>;
@@ -62,6 +67,8 @@ struct Inner {
     state: Option<watch::Sender<StateUpdate>>,
     tasks: Vec<JoinHandle<()>>,
     ending: bool,
+    /// `seq` of the last screen capture the WebView reported.
+    capture_seq: u32,
 }
 
 impl Flow {
@@ -110,6 +117,13 @@ impl Flow {
     /// A session is running: closing the window must be confirmed (D29).
     pub fn session_active(&self) -> bool {
         self.lock().model.session_active()
+    }
+
+    /// The player agreed to live media and the session runs: the WebView may
+    /// open the microphone without a prompt of its own (consent was given, 13.4).
+    pub fn media_allowed(&self) -> bool {
+        let inner = self.lock();
+        inner.model.media.is_some() && !inner.ending
     }
 
     /// FR-01: the session from the executable's name, else a link from the
@@ -212,12 +226,25 @@ impl Flow {
     }
 
     fn activate(self: &Arc<Self>, active: Arc<ActiveSession>) {
+        let monitors = if active.has_media() {
+            media_bridge::local_monitors().len()
+        } else {
+            0
+        };
+        let displays = u8::try_from(monitors).unwrap_or(u8::MAX);
         let (state_tx, state_rx) = watch::channel(StateUpdate {
             stage: Stage::Preparation,
             stage_status: StageStatus::Running,
             percent: 0,
-            displays: None,
-            media: None,
+            displays: active.has_media().then_some(DisplayState {
+                count: displays,
+                streamed_index: None,
+            }),
+            media: active.has_media().then_some(MediaState {
+                publishing: false,
+                listening: false,
+                microphone: None,
+            }),
         });
         let heartbeat = active.spawn_heartbeat(state_rx);
         let (events, events_task) = active.spawn_events();
@@ -229,14 +256,30 @@ impl Flow {
             i.model.admin = Some(Admin {
                 name: clean(&info.admin.display_name, MAX_NAME_CHARS),
                 present: false,
+                avatar: None,
             });
             i.model.chat_enabled = info.capabilities.chat;
+            i.model.media = active.has_media().then(|| MediaView {
+                ice_servers: active.ice_servers().to_vec(),
+                displays,
+                streamed: None,
+                monitor_request: None,
+            });
+            // Shown from the start: the backend may record as soon as media flows.
+            i.model.recording = info.capabilities.recording;
+            i.model.challenge = active
+                .claim_response()
+                .challenge
+                .as_ref()
+                .map(|c| clean(&c.code, MAX_CODE_CHARS));
             i.model.expires_in = Some(active.remaining().as_secs());
             i.session = Some(Arc::clone(&active));
             i.state = Some(state_tx);
             i.tasks.extend([heartbeat, events_task]);
         });
         let tasks = [
+            self.runtime
+                .spawn(Arc::clone(self).fetch_avatar(Arc::clone(&active))),
             self.runtime.spawn(Arc::clone(self).run_events(events)),
             self.runtime
                 .spawn(Arc::clone(self).run_clock(Arc::clone(&active))),
@@ -251,6 +294,16 @@ impl Flow {
                 s.stage = stage;
                 s.stage_status = status;
                 s.percent = percent;
+            });
+        }
+    }
+
+    async fn fetch_avatar(self: Arc<Self>, active: Arc<ActiveSession>) {
+        if let Some(avatar) = active.admin_avatar().await {
+            self.update(|i| {
+                if let Some(admin) = &mut i.model.admin {
+                    admin.avatar = Some(avatar);
+                }
             });
         }
     }
@@ -305,9 +358,11 @@ impl Flow {
             let now = spectra_core::rfc3339_now();
             match event {
                 ControlEvent::AdminJoined(joined) => self.update(|i| {
+                    let avatar = i.model.admin.take().and_then(|a| a.avatar);
                     i.model.admin = Some(Admin {
                         name: clean(&joined.display_name, MAX_NAME_CHARS),
                         present: true,
+                        avatar,
                     });
                     i.model.push_chat(ChatLine {
                         kind: ChatKind::AdminJoined,
@@ -346,9 +401,38 @@ impl Flow {
                     };
                     return self.finish(reason, None);
                 }
-                // Live media, recording, the challenge code and identity results
-                // arrive with the media UI (P8).
-                _ => {}
+                ControlEvent::RequestMonitorSwitch(switch) => self.update(|i| {
+                    if let Some(media) = &mut i.model.media {
+                        let seq = media.monitor_request.map_or(1, |r| r.seq + 1);
+                        media.monitor_request = Some(MonitorRequest {
+                            seq,
+                            target: switch.target_index,
+                        });
+                        i.model.push_chat(ChatLine {
+                            kind: ChatKind::MonitorRequest,
+                            text: switch
+                                .target_index
+                                .map(|t| (u16::from(t) + 1).to_string())
+                                .unwrap_or_default(),
+                            at: now,
+                        });
+                    }
+                }),
+                ControlEvent::RecordingStarted(_) => self.update(|i| i.model.recording = true),
+                ControlEvent::RecordingStopped(_) => self.update(|i| i.model.recording = false),
+                ControlEvent::ChallengeIssued(challenge) => self.update(|i| {
+                    i.model.challenge = Some(clean(&challenge.code, MAX_CODE_CHARS));
+                    i.model.identity = None;
+                    i.model.push_chat(ChatLine {
+                        kind: ChatKind::Challenge,
+                        text: String::new(),
+                        at: now,
+                    });
+                }),
+                ControlEvent::IdentityResult(result) => {
+                    self.update(|i| i.model.identity = Some(result.status));
+                }
+                ControlEvent::Ping(_) => {}
             }
         }
     }
@@ -365,6 +449,66 @@ impl Flow {
             }
             tokio::time::sleep(left.min(TICK)).await;
         }
+    }
+
+    /// One WHIP/WHEP exchange for the WebView (DESIGN §7.4): the token and the
+    /// media server's URLs stay here.
+    pub async fn media_negotiate(
+        self: Arc<Self>,
+        kind: MediaKind,
+        offer: String,
+    ) -> Result<String, String> {
+        let session = {
+            let inner = self.lock();
+            if inner.ending {
+                return Err("session_over".into());
+            }
+            inner.session.clone().ok_or("no_session")?
+        };
+        session
+            .media_negotiate(kind, &offer)
+            .await
+            .map_err(|e| clean(&e.to_string(), 300))
+    }
+
+    /// The WebView's media state: to `/state` at once (D42) and to the model.
+    pub fn media_status(&self, status: MediaStatus) {
+        let monitors = media_bridge::local_monitors();
+        let streamed = status
+            .screen
+            .as_ref()
+            .and_then(|capture| media_bridge::streamed_index(&monitors, capture));
+        let count = u8::try_from(monitors.len()).unwrap_or(u8::MAX);
+        if let Some(state) = &self.lock().state {
+            state.send_modify(|s| {
+                s.displays = Some(DisplayState {
+                    count,
+                    streamed_index: streamed,
+                });
+                s.media = Some(MediaState {
+                    publishing: status.publishing,
+                    listening: status.listening,
+                    microphone: Some(status.microphone),
+                });
+            });
+        }
+        self.update(|i| {
+            let new_capture = status
+                .screen
+                .as_ref()
+                .is_some_and(|c| c.seq > i.capture_seq);
+            if let Some(capture) = &status.screen {
+                i.capture_seq = i.capture_seq.max(capture.seq);
+            }
+            if let Some(media) = &mut i.model.media {
+                media.displays = count;
+                media.streamed = streamed;
+                // A new capture answers the admin's request.
+                if new_capture {
+                    media.monitor_request = None;
+                }
+            }
+        });
     }
 
     /// The player's "End check" (D29), confirmed in the UI. Without a session
@@ -394,14 +538,14 @@ impl Flow {
 
     /// The end screen, then the exit. `notify` is told about the player's stop.
     fn finish(self: &Arc<Self>, reason: EndedReason, notify: Option<Arc<ActiveSession>>) {
-        let tasks = {
+        let (tasks, session) = {
             let mut inner = self.lock();
             if inner.ending {
                 return;
             }
             inner.ending = true;
             inner.state = None;
-            std::mem::take(&mut inner.tasks)
+            (std::mem::take(&mut inner.tasks), inner.session.clone())
         };
         // Heartbeat, events and the scan stop; a collector still on its blocking
         // thread ends with the process.
@@ -416,10 +560,17 @@ impl Flow {
             };
             i.model.expires_in = None;
             i.model.expiring = false;
+            i.model.recording = false;
         });
         let flow = Arc::clone(self);
         self.runtime.spawn(async move {
-            let told = async {
+            // Media first: a backend may revoke the media token once it hears
+            // about the end, and then the resources could not be deleted.
+            let release = async {
+                if let Some(session) = session {
+                    // Best effort, 3 s at most.
+                    session.media_hangup().await;
+                }
                 if let Some(session) = notify {
                     // Best effort with its own budget (10 s): the admin sees why.
                     let _ = session.end(EndReason::PlayerStopped, None).await;
@@ -431,7 +582,7 @@ impl Flow {
                     () = flow.close_now.notified() => {}
                 }
             };
-            tokio::join!(told, wait);
+            tokio::join!(release, wait);
             (flow.exit)();
         });
     }

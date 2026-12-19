@@ -42,7 +42,7 @@ pub const MAX_PREDICATES_PER_RULE: usize = 64;
 pub const BUILTIN_PREFIX: &str = "builtin/";
 
 /// Version of the built-in rules shipped with this client.
-pub const BUILTIN_VERSION: &str = "2026.12.3";
+pub const BUILTIN_VERSION: &str = "2026.12.4";
 const BUILTIN_RULES: &str = include_str!("../builtin/meta.json");
 
 /// The built-in meta-indicator rules (DESIGN §10.1).
@@ -195,6 +195,7 @@ fn finding(compiled: &Compiled, evidence: &[(String, String)]) -> Finding {
         evidence_class: rule.evidence_class,
         title: rule.title.clone(),
         explanation: rule.explanation.clone(),
+        advice: rule.advice.clone(),
         evidence: evidence
             .iter()
             .take(MAX_EVIDENCE)
@@ -363,10 +364,10 @@ fn type_check(check: &Check, field: &FieldType) -> Result<(), String> {
         if !fits {
             return Err(format!("value {s:?} does not fit a {:?} field", field.kind));
         }
-        if let (Scalar::Str(value), Some(allowed)) = (s, &field.allowed) {
-            if !allowed.contains(value) {
-                return Err(format!("`{value}` is not one of {allowed:?}"));
-            }
+        if let (Scalar::Str(value), Some(allowed)) = (s, &field.allowed)
+            && !allowed.contains(value)
+        {
+            return Err(format!("`{value}` is not one of {allowed:?}"));
         }
         Ok(())
     };

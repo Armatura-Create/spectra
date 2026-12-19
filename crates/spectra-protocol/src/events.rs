@@ -78,7 +78,8 @@ pub struct AdminJoined {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MonitorSwitch {
-    /// Monitor the admin asks for, if known; otherwise the player picks.
+    /// Monitor the admin asks for, if known; otherwise the player picks. 0-based,
+    /// in the order of `displays.streamed_index` (left to right, then top to bottom).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_index: Option<u8>,
 }

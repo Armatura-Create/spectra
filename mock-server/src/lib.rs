@@ -2,11 +2,14 @@
 //! for client tests (phase P2). **Not for production**: one global lock, state in
 //! memory, a throw-away TLS CA, and an unauthenticated `/mock/*` control API.
 //!
-//! Media (WHIP/WHEP) is not emulated: point `media_origin` at a local MediaMTX.
+//! Media (WHIP/WHEP): `/media/*` on the mock's own origin answers with a stub SDP,
+//! or relays to `media_upstream` (a local MediaMTX) for live runs; `/mock/admin`
+//! is a test admin page (`docs/WINDOWS_TESTING.md`, P8).
 
 mod admin;
 mod api;
 mod auth;
+mod media;
 mod state;
 pub mod tls;
 
@@ -42,8 +45,15 @@ pub struct Config {
     pub lookups_per_minute: usize,
     /// Interval of SSE `ping` events.
     pub ping_interval: Duration,
-    /// `https://host[:port]` of a WHIP/WHEP server, needed for `live_media` sessions.
+    /// `https://host[:port]` advertised as the media origin; default: this server
+    /// (`/media/*`). Another origin is only for consent tests: nothing serves it.
     pub media_origin: Option<String>,
+    /// `http://127.0.0.1:8889`: a local MediaMTX that `/media/*` relays to.
+    /// Without it the media endpoints answer with a stub SDP.
+    pub media_upstream: Option<String>,
+    /// Plain-HTTP listener on localhost for the admin page and `/mock/*` (no TLS
+    /// warning in the browser; `http://127.0.0.1` is a secure context for the microphone).
+    pub admin_http: Option<SocketAddr>,
     /// The server's clock runs this many seconds ahead of the machine (clock-skew tests).
     pub clock_offset_secs: i64,
     /// Answer every contract request with `307` to this URL (redirect tests).
@@ -64,6 +74,8 @@ impl Default for Config {
             lookups_per_minute: 30,
             ping_interval: Duration::from_secs(15),
             media_origin: None,
+            media_upstream: None,
+            admin_http: None,
             clock_offset_secs: 0,
             redirect_to: None,
             tamper_claim: false,
@@ -128,6 +140,16 @@ impl Running {
             .and_then(|s| s.report.as_ref().map(|r| r.report.clone()))
     }
 
+    /// WHIP/WHEP requests the session's media endpoints received.
+    pub fn media_log(&self, code: &str) -> Vec<String> {
+        self.state
+            .lock()
+            .sessions
+            .get(code)
+            .map(|s| s.media_log.clone())
+            .unwrap_or_default()
+    }
+
     /// How the session was ended, if it was.
     pub fn ended(&self, code: &str) -> Option<String> {
         self.state
@@ -164,9 +186,20 @@ pub async fn start(config: Config) -> Result<Running, BoxError> {
 
     let app = Router::new()
         .merge(api::router(state.clone()))
-        .merge(admin::router(state.clone()));
+        .merge(media::router(state.clone()))
+        .merge(admin::router(state.clone()))
+        .merge(media::admin_router(state.clone()));
 
     let handle = Handle::new();
+    if let Some(bind) = state.config.admin_http {
+        let admin = Router::new()
+            .merge(admin::router(state.clone()))
+            .merge(media::admin_router(state.clone()));
+        let server = axum_server::from_tcp(std::net::TcpListener::bind(bind)?)?
+            .handle(handle.clone())
+            .serve(admin.into_make_service());
+        tokio::spawn(server);
+    }
     let server = axum_server::from_tcp_rustls(listener, rustls_config)?
         .handle(handle.clone())
         .serve(app.into_make_service_with_connect_info::<SocketAddr>());

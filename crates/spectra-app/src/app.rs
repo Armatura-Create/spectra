@@ -8,6 +8,7 @@ use std::time::Duration;
 use spectra_collect::win::shell;
 use spectra_core::{ApiClient, ClientConfig};
 use spectra_protocol::common::ClientInfo;
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::flow::Flow;
@@ -16,6 +17,9 @@ use crate::{ipc, webview_dir};
 
 /// Microsoft's Evergreen WebView2 Runtime download page.
 const WEBVIEW2_URL: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+
+/// wry's own defaults (Tauri drops them once browser arguments are given).
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
 
 fn fatal(text: &str) {
     shell::error_box("SPECTRA", text);
@@ -109,6 +113,7 @@ pub fn run() {
 
     let setup_flow = Arc::clone(&flow);
     let close_flow = Arc::clone(&flow);
+    let permission_flow = Arc::clone(&flow);
     let window_dir = data_dir.clone();
     let app = tauri::Builder::default()
         .manage(Arc::clone(&flow))
@@ -120,16 +125,33 @@ pub fn run() {
             ipc::send_chat,
             ipc::sent_view,
             ipc::close,
-            ipc::retry
+            ipc::retry,
+            ipc::media_negotiate,
+            ipc::media_status
         ])
         .setup(move |app| {
             let _ = handle.set(app.handle().clone());
+            // Development builds talk to a MediaMTX on 127.0.0.1, whose ICE
+            // candidates Chromium ignores without this flag (P0 spike).
+            #[cfg(feature = "dev-ca")]
+            let browser_args = format!("{BROWSER_ARGS} --allow-loopback-in-peer-connection");
+            #[cfg(not(feature = "dev-ca"))]
+            let browser_args = BROWSER_ARGS.to_owned();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("SPECTRA")
                 .inner_size(1120.0, 760.0)
                 .min_inner_size(900.0, 640.0)
                 .center()
                 .data_directory(window_dir)
+                .additional_browser_args(&browser_args)
+                // The player agreed to the microphone on the consent screen: no
+                // second prompt from WebView2. Nothing else is ever granted.
+                .on_permission_request(move |_, kind| match kind {
+                    PermissionKind::Microphone if permission_flow.media_allowed() => {
+                        PermissionResponse::Allow
+                    }
+                    _ => PermissionResponse::Deny,
+                })
                 .build()?;
             // The clipboard is read only when the file name names no session.
             let clipboard = match file_name.as_deref() {
@@ -146,11 +168,11 @@ pub fn run() {
         })
         .on_window_event(move |window, event| {
             // Closing the window during a session is "End check": ask first (D29).
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if close_flow.session_active() {
-                    api.prevent_close();
-                    let _ = window.emit("confirm_end", ());
-                }
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && close_flow.session_active()
+            {
+                api.prevent_close();
+                let _ = window.emit("confirm_end", ());
             }
         })
         .build(tauri::generate_context!());

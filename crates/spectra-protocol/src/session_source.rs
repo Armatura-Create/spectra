@@ -140,17 +140,17 @@ fn strip_duplicate_suffix(stem: &str) -> &str {
     let is_counter =
         |s: &str| !s.is_empty() && s.len() <= 3 && s.bytes().all(|b| b.is_ascii_digit());
 
-    if let Some(inner) = stem.strip_suffix(')') {
-        if let Some((head, counter)) = inner.rsplit_once('(') {
-            if is_counter(counter) {
-                return head.strip_suffix(' ').unwrap_or(head);
-            }
-        }
+    if let Some(inner) = stem.strip_suffix(')')
+        && let Some((head, counter)) = inner.rsplit_once('(')
+        && is_counter(counter)
+    {
+        return head.strip_suffix(' ').unwrap_or(head);
     }
-    if let Some((head, counter)) = stem.rsplit_once('-') {
-        if is_counter(counter) && !head.ends_with('_') {
-            return head;
-        }
+    if let Some((head, counter)) = stem.rsplit_once('-')
+        && is_counter(counter)
+        && !head.ends_with('_')
+    {
+        return head;
     }
     stem
 }

@@ -105,7 +105,9 @@ fn parse_v2(record: &[u8]) -> Option<Record> {
     let name_off = u16::from_le_bytes(read(record, 58)?) as usize;
     let name_bytes = record.get(name_off..name_off.checked_add(name_len)?)?;
     let units: Vec<u16> = name_bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     Some(Record {

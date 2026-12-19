@@ -1,18 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { useI18n } from '../i18n';
 import type { ChatLine } from '../types';
+import { initials } from './CallPanel';
 import { Send } from './Icons';
-
-function initials(name: string): string {
-  const letters = name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => [...word][0] ?? '')
-    .join('');
-  return letters.toUpperCase() || '?';
-}
 
 function clock(at: string, locale: string): string {
   const date = new Date(at);
@@ -30,11 +21,14 @@ export function ChatPanel({
   chat,
   enabled,
   onSend,
+  head,
 }: {
   admin: { name: string; present: boolean } | null;
   chat: ChatLine[];
   enabled: boolean;
   onSend: (text: string) => Promise<void>;
+  /** The call panel replaces the admin line when the session has live media. */
+  head?: ReactNode;
 }) {
   const { t, locale } = useI18n();
   const [draft, setDraft] = useState('');
@@ -65,7 +59,8 @@ export function ChatPanel({
   const name = admin?.name ?? '';
   return (
     <aside className="side" aria-label={t('chat.panel')}>
-      {admin && (
+      {head}
+      {!head && admin && (
         <div className="chat-head">
           <span className="avatar" aria-hidden="true">
             {initials(name)}
@@ -88,6 +83,16 @@ export function ChatPanel({
               return <li key={i} className="msg-event">{t('chat.joined', { time })}</li>;
             case 'admin_left':
               return <li key={i} className="msg-event">{t('chat.left', { time })}</li>;
+            case 'monitor_request':
+              return (
+                <li key={i} className="msg-event">
+                  {line.text
+                    ? t('chat.monitor_request', { time, index: line.text })
+                    : t('chat.monitor_request_any', { time })}
+                </li>
+              );
+            case 'challenge':
+              return <li key={i} className="msg-event">{t('chat.challenge', { time })}</li>;
             case 'admin':
               return (
                 <li key={i} className="msg msg-admin">

@@ -49,13 +49,13 @@ pub fn arguments(text: &str) -> String {
             continue;
         }
         // `-password=value` / `+password:value` forms.
-        if let Some(split) = token.find(['=', ':']) {
-            if split + 1 < token.len() {
-                if let Some(last) = out.last_mut() {
-                    *last = format!("{}{REDACTED_VALUE}", &token[..=split]);
-                }
-                continue;
+        if let Some(split) = token.find(['=', ':'])
+            && split + 1 < token.len()
+        {
+            if let Some(last) = out.last_mut() {
+                *last = format!("{}{REDACTED_VALUE}", &token[..=split]);
             }
+            continue;
         }
         // `keyword value` form, value possibly quoted across tokens.
         if let Some(value) = tokens.next() {

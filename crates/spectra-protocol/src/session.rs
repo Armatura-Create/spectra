@@ -221,15 +221,36 @@ pub enum StageStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DisplayState {
     pub count: u8,
-    /// Approximate (WebRTC exposes no monitor id, DESIGN §7.4).
+    /// 0-based; monitors are ordered left to right, then top to bottom. Absent when
+    /// nothing is streamed or the client cannot tell which monitor it is (WebRTC
+    /// exposes no monitor id, DESIGN §7.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub streamed_index: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MediaState {
+    /// The WHIP connection (screen and microphone) is up.
     pub publishing: bool,
+    /// The WHEP connection (the admin's voice) is up.
     pub listening: bool,
+    /// The player's microphone (D42). Optional: a backend must accept its absence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub microphone: Option<MicrophoneState>,
+}
+
+/// D42: the player talks by voice or only in the chat, and can mute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MicrophoneState {
+    /// Sent to the admin.
+    On,
+    /// Muted by the player for now.
+    Muted,
+    /// The player chose to answer in the chat only.
+    ChatOnly,
+    /// No microphone, or Windows denies access to it.
+    Unavailable,
 }
 
 /// `POST /v1/sessions/{id}/end` — the player (or the client) ends the session.

@@ -142,6 +142,7 @@ pub fn processes() -> Collected<Vec<ProcessEntry>> {
     let mut images: HashMap<String, FileMeta> = HashMap::new();
     let mut entries = Vec::with_capacity(list.len());
     let mut unopened = 0usize;
+    let own_pid = std::process::id();
 
     for (pid, ppid, name) in list.into_iter().take(MAX_PROCESSES) {
         let mut session = 0u32;
@@ -158,6 +159,7 @@ pub fn processes() -> Collected<Vec<ProcessEntry>> {
             session_id,
             owner_sid: None,
             command_line: None,
+            is_client: pid == own_pid,
         };
         match super::open_limited(pid) {
             Some(handle) => {

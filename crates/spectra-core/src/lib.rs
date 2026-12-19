@@ -11,6 +11,7 @@ pub mod api;
 pub mod checks;
 pub mod display;
 pub mod error;
+pub mod media;
 pub mod report;
 pub mod retry;
 pub mod scan;

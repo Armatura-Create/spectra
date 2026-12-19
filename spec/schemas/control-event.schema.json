@@ -259,7 +259,7 @@
       "type": "object",
       "properties": {
         "target_index": {
-          "description": "Monitor the admin asks for, if known; otherwise the player picks.",
+          "description": "Monitor the admin asks for, if known; otherwise the player picks. 0-based,\nin the order of `displays.streamed_index` (left to right, then top to bottom).",
           "type": [
             "integer",
             "null"

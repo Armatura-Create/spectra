@@ -577,3 +577,48 @@ fn p5_meta_rules_fire_on_their_facts() {
         ["inventory.defender"]
     );
 }
+
+#[test]
+fn every_builtin_rule_tells_the_admin_what_to_check() {
+    let builtin = builtin().unwrap();
+    for rule in &builtin.rules {
+        assert!(
+            rule.advice.as_deref().is_some_and(|a| !a.trim().is_empty()),
+            "{} has no advice (D43)",
+            rule.id
+        );
+    }
+    // The advice travels with the finding, so any admin panel can show it.
+    let (engine, _) = Engine::compile(&[(&builtin, RuleSource::Builtin)]);
+    let findings = engine.evaluate(&example_report());
+    let rule = builtin
+        .rules
+        .iter()
+        .find(|r| r.id == findings[0].rule_id)
+        .unwrap();
+    assert_eq!(findings[0].advice, rule.advice);
+}
+
+#[test]
+fn the_client_itself_is_not_an_unsigned_program_from_a_user_folder() {
+    let builtin = builtin().unwrap();
+    let (engine, _) = Engine::compile(&[(&builtin, RuleSource::Builtin)]);
+    let mut report = example_report();
+    let processes = report["inventory"]["processes"].as_array().unwrap();
+    // The published example runs SPECTRA unsigned from Downloads (D44).
+    let client = processes
+        .iter()
+        .position(|p| p["is_client"] == json!(true))
+        .unwrap();
+    let rule = "builtin/unsigned-process-from-user-folder";
+    assert!(!ids(&engine.evaluate(&report)).contains(&rule));
+
+    // The same program without the mark is reported.
+    report["inventory"]["processes"][client]["is_client"] = json!(false);
+    let findings = engine.evaluate(&report);
+    let finding = findings.iter().find(|f| f.rule_id == rule).unwrap();
+    assert_eq!(
+        finding.evidence[0].fact_ref,
+        format!("inventory.processes[{client}]")
+    );
+}

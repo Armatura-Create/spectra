@@ -26,6 +26,8 @@ const CODE_LEN: usize = 12;
 
 pub struct AppState {
     pub config: Config,
+    /// Plain-HTTP client for the media upstream (a local MediaMTX).
+    pub http: reqwest::Client,
     /// `https://host:port` — the session origin.
     pub origin: String,
     /// `{origin}/spectra-api/` — `api_base` in discovery.
@@ -59,6 +61,10 @@ pub struct Session {
     pub events_tx: broadcast::Sender<(u64, ControlEvent)>,
     /// Copied from the config: the session's clock.
     pub clock_offset: i64,
+    /// WHIP/WHEP requests seen (`whip s_…`, `delete whep s_…-admin`), for tests.
+    pub media_log: Vec<String>,
+    /// Stub media resources (no upstream): resource path → `whip`/`whep`.
+    pub media_resources: HashMap<String, &'static str>,
 }
 
 pub struct Claimed {
@@ -107,8 +113,15 @@ pub struct CreatedSession {
 impl AppState {
     pub fn new(config: Config, origin: String) -> Self {
         let api_base = format!("{origin}/spectra-api/");
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_default();
         Self {
             config,
+            http,
             origin,
             api_base,
             store: Mutex::new(Store::default()),
@@ -129,9 +142,6 @@ impl AppState {
 
     pub fn create_session(&self, spec: SessionSpec) -> Result<CreatedSession, String> {
         let caps = spec.capabilities;
-        if caps.live_media && self.config.media_origin.is_none() {
-            return Err("live_media needs --media-origin".into());
-        }
         let ruleset_json: Option<Value> = match (caps.backend_rules, spec.ruleset) {
             (false, _) => None,
             (true, Some(custom)) => Some(custom),
@@ -173,10 +183,13 @@ impl AppState {
             server_time: now,
             inventory_window_days: spec.inventory_window_days.unwrap_or(30),
             capabilities: caps,
-            media_origin: caps
-                .live_media
-                .then(|| self.config.media_origin.clone())
-                .flatten(),
+            // Default: this server's own `/media/*` (stub, or relayed to an upstream).
+            media_origin: caps.live_media.then(|| {
+                self.config
+                    .media_origin
+                    .clone()
+                    .unwrap_or_else(|| self.origin.clone())
+            }),
             probe_count,
             ruleset,
             max_duration_s: spec.max_duration_s.unwrap_or(3600).max(1),
@@ -211,6 +224,8 @@ impl AppState {
                 events: Vec::new(),
                 events_tx,
                 clock_offset: self.config.clock_offset_secs,
+                media_log: Vec::new(),
+                media_resources: HashMap::new(),
             },
         );
         Ok(created)

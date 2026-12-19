@@ -483,6 +483,7 @@
           "minimum": 0
         },
         "streamed_index": {
+          "description": "As in `/state`: 0-based, left to right, then top to bottom.",
           "type": [
             "integer",
             "null"
@@ -725,6 +726,13 @@
     "Finding": {
       "type": "object",
       "properties": {
+        "advice": {
+          "description": "The rule's hint for the admin: what to check next (D43).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "category": {
           "type": "string"
         },
@@ -1080,6 +1088,10 @@
             }
           ]
         },
+        "is_client": {
+          "description": "This is the SPECTRA client itself (its own PID, D44).",
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
         },
@@ -1120,7 +1132,8 @@
       },
       "required": [
         "pid",
-        "name"
+        "name",
+        "is_client"
       ]
     },
     "RegistryResult": {

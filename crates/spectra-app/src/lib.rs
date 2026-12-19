@@ -2,6 +2,7 @@
 //! (any OS, tested against the mock server), the Tauri window and IPC (Windows).
 
 pub mod flow;
+pub mod media_bridge;
 pub mod model;
 pub mod webview_dir;
 

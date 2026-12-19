@@ -1,7 +1,7 @@
 // The UI's only way to the Rust side: Tauri IPC commands and two events. No
 // network access from JS (DESIGN §4): the CSP allows `ipc:` only.
 
-import type { Model, SentView } from './types';
+import type { MediaStatus, Model, SentView } from './types';
 
 interface TauriGlobal {
   core: { invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> };
@@ -28,6 +28,9 @@ export interface Backend {
   sentView(): Promise<SentView | null>;
   close(): Promise<void>;
   retry(): Promise<void>;
+  /** WHIP (`publish`) or WHEP (`listen`): the offer in, the answer out. Rust holds the token. */
+  mediaNegotiate(kind: 'publish' | 'listen', sdp: string): Promise<string>;
+  mediaStatus(status: MediaStatus): Promise<void>;
 }
 
 export function tauriBackend(tauri: TauriGlobal): Backend {
@@ -44,5 +47,7 @@ export function tauriBackend(tauri: TauriGlobal): Backend {
     sentView: () => call<SentView | null>('sent_view'),
     close: () => call('close'),
     retry: () => call('retry'),
+    mediaNegotiate: (kind, sdp) => call<string>('media_negotiate', { kind, sdp }),
+    mediaStatus: (status) => call('media_status', { status }),
   };
 }
