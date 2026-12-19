@@ -1,0 +1,20 @@
+[package]
+name = "spike-tauri-media"
+description = "P0 spike (throwaway): screen/mic capture and WebRTC in an elevated Tauri 2 / WebView2 app."
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+# Standalone: the spike is not part of the product workspace.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2.6", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2.11", features = [] }
+# Plain HTTP to the local MediaMTX only: no TLS stack in the spike.
+ureq = { version = "3", default-features = false }

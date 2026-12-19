@@ -58,12 +58,13 @@
 | D37 | GitHub Actions пока не добавляем; проверки на Windows — вручную по `docs/WINDOWS_TESTING.md` (решение владельца 2026-12-18; к вопросу CI вернуться в P9). |
 | D38 | Расширение D24 (решение владельца 2026-12-19, по итогам проверки на Windows): настоящие настройки игрока в CS2 — `.vcfg` (бинды, cvar); они собираются как `.cfg`, с теми же лимитами и замазыванием (D35). `trustedlaunch.cfg` текстом **не** отправляется: из него извлекаются сторонние модули, которые CS2 записала как загруженные в игру за окно N дней (D14): путь, число запусков, последний запуск, `FileMeta` файла, если он ещё на диске (`inventory.cs2.trusted_launch`). |
 | D39 | Файлы MSIX/Store-пакетов (`C:\Program Files\WindowsApps`) не имеют своей Authenticode-подписи — подписан пакет. Клиент проверяет подпись пакета: `AppxSignature.p7x` через WinVerifyTrust → дайджест `AXBM` = SHA-256 `AppxBlockMap.xml` → хэши блоков файла; результат — `signature.kind = package` (решение владельца 2026-12-19). Без этого виджеты Windows 11 выглядели неподписанными у всех. |
+| D40 | Amcache: спайк P0 показал, что `Amcache.hve` не открывается даже под администратором с `SeBackupPrivilege` и `FILE_FLAG_BACKUP_SEMANTICS` (система держит файл без общего доступа). Проверка `history.amcache` — всегда `unavailable` с этой причиной; файл не читается в обход блокировки (сырое чтение тома не делаем). Взамен в P5 добавляется `history.pca` — журнал запусков Windows 11 (`C:\Windows\appcompat\pca\PcaAppLaunchDic.txt`: путь и время последнего запуска, без хэшей), в окне N дней и только исполняемые типы (решение владельца 2026-12-19). |
 
 ### Отступления от принципов исходного ТЗ — приняты осознанно (13.6)
 Всегда права администратора (D11); пробы без ограничений по путям (D6); временная папка WebView2 во время работы (NFR-02).
 
-### Что ещё не проверено — спайк P0 [S]
-Захват экрана/микрофона в elevated WebView2 (в т.ч. под чужим аккаунтом), simulcast экранного контента через WHIP, статус WHEP, эхоподавление между двумя peer connection, удаление папки WebView2, чтение занятого Amcache. Результаты спайка могут вернуть к пересмотру D13 и D8.
+### Спайк P0 — проверено 2026-12-19 (`docs/spike-results.md`)
+Подтверждено на Windows 11: захват экрана и микрофона в WebView2 с правами администратора (тот же аккаунт), simulcast экранного контента (2 слоя, H.264 аппаратно) и его приём MediaMTX, WHEP, эхоподавление между WHIP и WHEP, удаление папки WebView2, имя exe с ` (1)`. Amcache не читается → D40. D13 и D8 остаются. **Ещё не проверено [S]:** захват под чужим аккаунтом (over-the-shoulder UAC), Windows 10 22H2.
 
 ### Риски — см. раздел 18.
 
@@ -224,7 +225,7 @@ spectra/
 | Журналы событий | `EvtQuery`/`EvtNext`/`EvtRender` | admin (Security) |
 | BAM | реестр `HKLM\SYSTEM\CurrentControlSet\Services\bam\State\UserSettings\<SID>` | admin |
 | Prefetch | файлы `C:\Windows\Prefetch\*.pf`, распаковка MAM через `RtlDecompressBufferEx(COMPRESSION_FORMAT_XPRESS_HUFF)` | admin |
-| Amcache | `C:\Windows\appcompat\Programs\Amcache.hve` — файл занят системой; чтение с `FILE_FLAG_BACKUP_SEMANTICS` + `SeBackupPrivilege`, разбор hive собственным/библиотечным парсером **[S]** | admin |
+| Amcache | `C:\Windows\appcompat\Programs\Amcache.hve` — файл занят системой без общего доступа; `FILE_FLAG_BACKUP_SEMANTICS` + `SeBackupPrivilege` не помогают (спайк P0) → не читается [D40]; взамен журнал PCA `C:\Windows\appcompat\pca\PcaAppLaunchDic.txt` | admin |
 | USN Journal | `FindFirstVolumeW`/`GetDriveTypeW` → все **фиксированные NTFS-тома** (библиотеки Steam часто не на `C:`), затем `DeviceIoControl(FSCTL_QUERY_USN_JOURNAL / FSCTL_READ_USN_JOURNAL)` | admin |
 | Defender | реестр `HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions\*` — на новых сборках доступ может быть закрыт даже админу → `unavailable` | admin |
 | Устройства | `SetupDiGetClassDevsW` (PCI, HID, USB), свойства VID/PID/Service | user |
@@ -246,12 +247,12 @@ spectra/
 | Трек | Источник | Параметры (цель) |
 |---|---|---|
 | Видео экрана | `getDisplayMedia({video:{displaySurface:"monitor"}, audio:false})`; после захвата проверка `track.getSettings().displaySurface === "monitor"`, иначе трек останавливается и игрок выбирает снова | `contentHint = "detail"`; кодек H.264 (аппаратное кодирование) с fallback VP8 |
-| Simulcast **[S]** | два слоя одного трека | `high`: до 1080p / 15 fps / ≤ 2.5 Мбит/с — для live; `low`: 720p→ масштаб ½ / 5 fps / ≤ 300 кбит/с — для записи |
+| Simulcast (проверено в P0) | два слоя одного трека | `high`: до 1080p / 15 fps / ≤ 2.5 Мбит/с — для live; `low`: 720p→ масштаб ½ / 5 fps / ≤ 300 кбит/с — для записи |
 | Микрофон | `getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}})` | Opus |
 
 Системный звук ПК не захватывается (приватность, и он не нужен для проверки).
 
-**Вниз (WHEP, отдельный peer connection):** аудио админа (Opus). Волна голоса — `AnalyserNode` на входящем треке. Эхоподавление между двумя peer connection в одном процессе Chromium — **[S]**, см. R8.
+**Вниз (WHEP, отдельный peer connection):** аудио админа (Opus). Волна голоса — `AnalyserNode` на входящем треке. Эхоподавление между двумя peer connection в одном процессе Chromium работает (спайк P0: голос админа ослаблен на 27–36 дБ), см. R8.
 
 **Сигнализация через Rust.** UI создаёт `RTCPeerConnection`, ждёт окончания ICE gathering (без trickle — проще для сторонних серверов), передаёт SDP offer в Rust командой IPC `media_negotiate{kind: "publish"|"listen", sdp}`; Rust делает `POST` на `whip_url`/`whep_url` с `Authorization: Bearer <media_token>`, возвращает SDP answer; `DELETE` ресурса — при завершении. ICE/TURN-серверы приходят от бэкенда в claim и передаются в UI (TURN-креды — короткоживущие, выдаёт бэкенд).
 
@@ -349,7 +350,8 @@ SID игрока vs SID процесса (7.1), режим повышения, S
 |---|---|---|
 | `history.prefetch` | имя exe, хэш пути, счётчик, последние 8 запусков, ссылки на исполняемые файлы | Prefetch отключён (`EnablePrefetcher=0`); каталог пуст при большом аптайме |
 | `history.bam` | путь exe + время последнего выполнения для SID игрока | — |
-| `history.amcache` **[S]** | путь, SHA-1 (как хранит Windows), время, издатель | hive недоступен → `unavailable` |
+| `history.amcache` | всегда `unavailable`: hive занят системой [D40] | — |
+| `history.pca` [D40] | путь exe + время последнего запуска из журнала PCA (Windows 11 22H2+) | — |
 | `history.usn` | создание/удаление/переименование файлов с исполняемыми расширениями | журнал пересоздан недавно (дата первой записи / смена `UsnJournalID`) |
 | `history.eventlog` | 1102 (Security очищен), 104 (System очищен), 7045 (установлен сервис/драйвер), CodeIntegrity 3033/3077 | очистка журналов в окне |
 
@@ -498,7 +500,7 @@ code = Crockford Base32, 10..16 символов (≥ 50 бит)
 | `POST /v1/sessions/{id}/end` | bearer + подпись | Игрок завершил сессию: `reason`. |
 | `POST /v1/sessions/{id}/chat` | bearer + подпись | Сообщение игрока: `text` (≤ 1000 символов), `client_msg_id` (идемпотентность). |
 | WHIP `POST {whip_url}` | `Authorization: Bearer <media_token>` | SDP offer экрана+микрофона (simulcast) → answer (RFC 9725). |
-| WHEP `POST {whep_url}` | `Authorization: Bearer <media_token>` | Подписка на голос админа. WHEP — IETF draft на момент написания **[S]**. |
+| WHEP `POST {whep_url}` | `Authorization: Bearer <media_token>` | Подписка на голос админа. WHEP — IETF draft (`draft-ietf-wish-whep-05`, 2026-10, передан в IESG); клиент использует только базовые POST/DELETE. |
 
 ### 12.4 Подпись запросов
 
@@ -609,7 +611,7 @@ Spectra-Signature: base64url(Ed25519(
 Всё нижеперечисленное — MVP, но реализуется малыми фазами (см. `docs/PHASES.md`):
 
 - Вход по имени файла / буферу / вводу, discovery, согласие, claim, подписанные запросы, SSE.
-- Все проверки раздела 9 (Amcache — при успехе спайка, иначе `unavailable` с пометкой).
+- Все проверки раздела 9 (Amcache — всегда `unavailable` с причиной, взамен журнал PCA [D40]).
 - Встроенные мета-правила + правила бэкенда + пробы.
 - Подписанный отчёт, идемпотентная загрузка, «что отправлено».
 - Live: экран (один монитор, переключение), микрофон, голос админа, волна, индикатор записи, simulcast.
@@ -635,11 +637,11 @@ Spectra-Signature: base64url(Ed25519(
 | R2 | Пробы без ограничений путей у стороннего бэкенда | Зондирование личных папок по точным путям | D25: без wildcard/листинга, потолок 5000, полный список в «что отправлено» |
 | R3 | Нет Authenticode + `requireAdministrator` | SmartScreen-блок, ложные срабатывания AV, недоверие игроков | Roadmap #1, SHA-256, подача в Microsoft |
 | R4 | Over-the-shoulder UAC → чужой профиль | Неверные Steam/user-данные | 7.1: чтение профиля интерактивного пользователя, флаг в отчёте |
-| R5 | `getDisplayMedia`/микрофон в elevated WebView2 **[S]** | Ломает D13 | Спайк P0 до остального |
-| R6 | Simulcast для экранного контента через WHIP **[S]** | Запись в низком качестве потребует транскода на сервере | Спайк P0; fallback — рекомендация серверного транскода |
-| R7 | WHEP — draft **[S]** | Несовместимость медиасерверов | Спайк P0; зафиксировать версию draft в контракте |
-| R8 | Эхоподавление между разными peer connection (WHIP вверх, WHEP вниз) **[S]** | Эхо у админа | Спайк P0; fallback — один peer connection (не по стандарту WHIP) или push-to-talk |
-| R9 | Amcache: чтение занятого hive **[S]** | Потеря артефакта | Спайк; иначе `unavailable` |
+| R5 | `getDisplayMedia`/микрофон в elevated WebView2 | Ломает D13 | Спайк P0: работает под тем же аккаунтом; под чужим аккаунтом **[S]** — проверить до P8 |
+| R6 | Simulcast для экранного контента через WHIP | Запись в низком качестве потребует транскода на сервере | Спайк P0: клиент отдаёт 2 слоя, MediaMTX 1.22.1 принимает; серверу нужен приём simulcast |
+| R7 | WHEP — draft | Несовместимость медиасерверов | Спайк P0: работает с MediaMTX; в контракте — draft-05, только базовые POST/DELETE |
+| R8 | Эхоподавление между разными peer connection (WHIP вверх, WHEP вниз) | Эхо у админа | Спайк P0: AEC Chromium работает между peer connection (27–36 дБ); fallback не нужен |
+| R9 | Amcache: чтение занятого hive | Потеря артефакта | Спайк P0: не читается → `unavailable`, взамен журнал PCA [D40] |
 | R10 | Полу-документированные API (cmdline, CI info) | Поломка на новых сборках Windows | Изоляция, `unavailable` при сбое |
 | R11 | VAC и минимальный доступ к cs2 | Нельзя увидеть инъекции | Осознанно [D12], компенсируем косвенными артефактами |
 | R12 | DMA/аппаратные читы | Не обнаружимы | Честно в `limitations` каждого отчёта |
