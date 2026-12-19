@@ -93,7 +93,7 @@ async fn report_for(session: &ActiveSession) -> spectra_protocol::report::Report
         timeout: Duration::from_secs(5),
         run: Box::new(|_, _| CheckOutcome::completed(None)),
     }];
-    let (checks, facts) = run_checks(checks, Duration::from_secs(10), |_, _, _| {}).await;
+    let (checks, facts) = run_checks(checks, Duration::from_secs(10), |_| {}).await;
     build(ReportParts {
         session_id: session.session_id().into(),
         client: client_info(),
@@ -232,12 +232,11 @@ async fn real_scan_with_backend_probes_and_rules() {
     let api = client(&server);
     let (code, session) = start_session(&server, &api, ALL).await;
     let mut progress = Vec::new();
-    let report =
-        spectra_core::scan::scan(session.scan_request(client_info()), |stage, done, total| {
-            progress.push((stage, done, total));
-        })
-        .await
-        .unwrap();
+    let report = spectra_core::scan::scan(session.scan_request(client_info()), |p| {
+        progress.push((p.stage, p.done, p.total));
+    })
+    .await
+    .unwrap();
 
     let ids: Vec<_> = report.checks.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(

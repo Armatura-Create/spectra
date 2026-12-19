@@ -10,3 +10,4 @@ ui/dist/
 /reports/
 /spikes/*/target/
 /spikes/*/gen/
+/crates/spectra-app/gen/

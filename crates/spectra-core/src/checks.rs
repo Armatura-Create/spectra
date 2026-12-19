@@ -403,7 +403,7 @@ mod tests {
     async fn probes_check_is_skipped_without_probes_and_runs_with_them() {
         let probe_check = plan(&Settings::default()).pop().unwrap();
         let (results, _) =
-            crate::scan::run_checks(vec![probe_check], Duration::from_secs(60), |_, _, _| {}).await;
+            crate::scan::run_checks(vec![probe_check], Duration::from_secs(60), |_| {}).await;
         assert_eq!(results[0].id, "probes");
         assert_eq!(results[0].status, CheckStatus::Skipped);
         assert_eq!(results[0].limitations, ["no_probes_in_session"]);
@@ -420,7 +420,7 @@ mod tests {
         };
         let probe_check = plan(&settings).pop().unwrap();
         let (results, facts) =
-            crate::scan::run_checks(vec![probe_check], Duration::from_secs(60), |_, _, _| {}).await;
+            crate::scan::run_checks(vec![probe_check], Duration::from_secs(60), |_| {}).await;
         assert_eq!(
             results[0].inventory_ref.as_deref(),
             Some("inventory.probes")

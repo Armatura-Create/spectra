@@ -187,6 +187,11 @@ impl ActiveSession {
         }
     }
 
+    /// Time left until the session's deadline (claim + `max_duration_s`).
+    pub fn remaining(&self) -> Duration {
+        self.deadline.saturating_duration_since(Instant::now())
+    }
+
     pub fn is_past_deadline(&self) -> bool {
         Instant::now() >= self.deadline
     }

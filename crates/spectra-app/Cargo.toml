@@ -1,0 +1,46 @@
+[package]
+name = "spectra-app"
+description = "SPECTRA client: the Tauri 2 window, IPC and the session flow (DESIGN §5)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-only"
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "spectra"
+path = "src/main.rs"
+# Its test harness would carry the requireAdministrator manifest and need UAC;
+# the logic is tested in the library and tests/.
+test = false
+
+[features]
+# Trust the mock server's CA from SPECTRA_DEV_CA. MUST NOT be in releases (NFR-08).
+dev-ca = ["spectra-core/dev-ca"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+spectra-core.workspace = true
+spectra-protocol.workspace = true
+tokio.workspace = true
+url.workspace = true
+
+# The window exists on Windows only; elsewhere the crate builds the flow and its tests.
+[target.'cfg(windows)'.dependencies]
+spectra-collect.workspace = true
+tauri = { version = "2.11", features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2.6", features = [] }
+
+[dev-dependencies]
+mock-server = { path = "../../mock-server" }
+
+[[test]]
+name = "flow"
+required-features = ["dev-ca"]
+
+[lints]
+workspace = true

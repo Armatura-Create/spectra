@@ -16,6 +16,7 @@ dev-ca = []
 [dependencies]
 flate2.workspace = true
 getrandom.workspace = true
+idna.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 serde.workspace = true

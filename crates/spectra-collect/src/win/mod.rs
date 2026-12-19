@@ -20,6 +20,7 @@ pub mod os;
 pub mod prefetch;
 pub mod probes;
 pub mod process;
+pub mod shell;
 pub mod signature;
 pub mod usn;
 

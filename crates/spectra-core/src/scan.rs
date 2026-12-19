@@ -114,13 +114,23 @@ pub struct Check {
     pub run: CheckFn,
 }
 
+/// Where the scan is, for the UI and the backend's progress view (DESIGN §9.13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress<'a> {
+    pub stage: Stage,
+    /// Id of the check about to run (`history.usn`), or of the last one at the end.
+    pub check: &'a str,
+    pub done: usize,
+    pub total: usize,
+}
+
 /// Room between a check's own deadline and the runner's timeout.
 fn margin(limit: Duration) -> Duration {
     (limit / 10).min(Duration::from_secs(5))
 }
 
-/// Runs checks in order within `budget`. `progress(stage, done, total)` is called
-/// before each check and once at the end. Results are in execution order.
+/// Runs checks in order within `budget`. `progress` is called before each check
+/// and once at the end. Results are in execution order.
 ///
 /// ponytail: sequential, one blocking thread at a time. A timed-out check's thread
 /// keeps running until it returns (Rust cannot kill threads), so collectors must
@@ -128,7 +138,7 @@ fn margin(limit: Duration) -> Duration {
 pub async fn run_checks(
     checks: Vec<Check>,
     budget: Duration,
-    mut progress: impl FnMut(Stage, usize, usize),
+    mut progress: impl FnMut(Progress<'_>),
 ) -> (Vec<CheckResult>, Facts) {
     let deadline = Instant::now() + budget;
     let total = checks.len();
@@ -136,7 +146,12 @@ pub async fn run_checks(
     let mut facts = Facts::default();
 
     for (done, check) in checks.into_iter().enumerate() {
-        progress(check.stage, done, total);
+        progress(Progress {
+            stage: check.stage,
+            check: &check.id,
+            done,
+            total,
+        });
         let started = Instant::now();
         let remaining = deadline.saturating_duration_since(started);
         let limit = check.timeout.min(remaining);
@@ -178,7 +193,12 @@ pub async fn run_checks(
         });
     }
     if let Some(last) = results.last() {
-        progress(last.stage, total, total);
+        progress(Progress {
+            stage: last.stage,
+            check: &last.id,
+            done: total,
+            total,
+        });
     }
     (results, facts)
 }
@@ -271,11 +291,11 @@ pub struct ScanRequest {
 }
 
 /// The whole scan (DESIGN §8.2 step 5): checks → report → rules → findings.
-/// `progress(stage, done, total)` as in [`run_checks`], with rule analysis as
+/// `progress` as in [`run_checks`], with rule analysis as
 /// the last step. Facts never leave this function except as the report.
 pub async fn scan(
     request: ScanRequest,
-    mut progress: impl FnMut(Stage, usize, usize),
+    mut progress: impl FnMut(Progress<'_>),
 ) -> Result<Report, CoreError> {
     let started_at = crate::rfc3339_now();
     let started = Instant::now();
@@ -301,7 +321,7 @@ pub async fn scan(
     let plan = checks::plan(&settings);
     let total = plan.len() + 1;
     let (check_results, facts) =
-        run_checks(plan, budget, |stage, done, _| progress(stage, done, total)).await;
+        run_checks(plan, budget, |p| progress(Progress { total, ..p })).await;
 
     let identity_limitations = if facts.identity_limitations.is_empty() {
         vec!["not_collected".into()]
@@ -336,14 +356,20 @@ pub async fn scan(
         inventory: facts.inventory,
     })?;
 
-    progress(spectra_protocol::common::Stage::Analysis, total - 1, total);
+    let at_analysis = |done| Progress {
+        stage: Stage::Analysis,
+        check: analysis::CHECK_ID,
+        done,
+        total,
+    };
+    progress(at_analysis(total - 1));
     let remaining = budget.saturating_sub(started.elapsed());
     let analysis = analysis::analyze(&report, ruleset, ANALYSIS_TIMEOUT.min(remaining)).await;
     report.findings = analysis.findings;
     report.rules.rejected = analysis.rejected;
     // Appended last: rules may refer to `checks[i]`, which must not move.
     report.checks.push(analysis.check);
-    progress(spectra_protocol::common::Stage::Analysis, total, total);
+    progress(at_analysis(total));
 
     report.timing.finished_at = crate::rfc3339_now();
     report.timing.duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -401,8 +427,8 @@ mod tests {
             }),
         ];
         let mut seen = Vec::new();
-        let (results, facts) = run_checks(checks, Duration::from_secs(30), |_, done, total| {
-            seen.push((done, total))
+        let (results, facts) = run_checks(checks, Duration::from_secs(30), |p| {
+            seen.push((p.done, p.total))
         })
         .await;
 
@@ -448,7 +474,7 @@ mod tests {
                 }),
             },
         ];
-        let (results, facts) = run_checks(checks, Duration::from_secs(30), |_, _, _| {}).await;
+        let (results, facts) = run_checks(checks, Duration::from_secs(30), |_| {}).await;
         assert_eq!(results[1].status, CheckStatus::Completed, "{results:?}");
         assert_eq!(facts.identity_limitations, ["S-1-5-21-1"]);
         assert_eq!(facts.places.player_sid.as_deref(), Some("S-1-5-21-1"));
@@ -465,7 +491,7 @@ mod tests {
                 CheckOutcome::completed(None)
             }),
         ];
-        let (results, _) = run_checks(checks, Duration::from_millis(100), |_, _, _| {}).await;
+        let (results, _) = run_checks(checks, Duration::from_millis(100), |_| {}).await;
         assert_eq!(results[0].status, CheckStatus::Failed); // cut by the budget
         assert_eq!(results[1].status, CheckStatus::Skipped);
         assert_eq!(results[1].limitations, ["scan_time_budget_exhausted"]);

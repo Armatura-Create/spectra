@@ -96,10 +96,10 @@ async fn main() -> Result<(), BoxError> {
     let (mut events, _events_task) = session.spawn_events();
 
     let started = std::time::Instant::now();
-    let report = scan(session.scan_request(client_info), |stage, done, total| {
-        let percent = u8::try_from(done * 100 / total.max(1)).unwrap_or(100);
+    let report = scan(session.scan_request(client_info), |p| {
+        let percent = u8::try_from(p.done * 100 / p.total.max(1)).unwrap_or(100);
         state_tx.send_modify(|s| {
-            s.stage = stage;
+            s.stage = p.stage;
             s.percent = percent;
         });
     })

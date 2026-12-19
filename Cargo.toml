@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/spectra-collect", "crates/spectra-core", "crates/spectra-protocol", "crates/spectra-rules", "mock-server"]
+members = ["crates/spectra-app", "crates/spectra-collect", "crates/spectra-core", "crates/spectra-protocol", "crates/spectra-rules", "mock-server"]
 
 [workspace.package]
 version = "0.1.0"
@@ -25,7 +25,9 @@ tokio-stream = { version = "0.1", features = ["sync", "time"] }
 base64 = "0.23.1"
 ed25519-dalek = "3.0.0"
 getrandom = "0.4.4"
+idna = "1.1"
 spectra-collect = { path = "crates/spectra-collect" }
+spectra-core = { path = "crates/spectra-core" }
 spectra-protocol = { path = "crates/spectra-protocol" }
 spectra-rules = { path = "crates/spectra-rules" }
 schemars = "1.2.3"
