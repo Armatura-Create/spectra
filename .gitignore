@@ -8,6 +8,5 @@ ui/dist/
 # Collector dumps and scan reports hold data from real machines: never commit
 /dump*.json
 /reports/
-/spikes/*/target/
-/spikes/*/gen/
 /crates/spectra-app/gen/
+/spikes/

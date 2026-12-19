@@ -7,7 +7,7 @@
 //!   `PROCESS_QUERY_LIMITED_INFORMATION` only, never memory/module access (D12, D23);
 //! - an access error is a check status (`unavailable`/`partial`), never a panic.
 //!
-//! Run on Windows 11 (`docs/WINDOWS_TESTING.md`, `tests/windows.rs`).
+//! Run on Windows 11 (`CONTRIBUTING.md`, `tests/windows.rs`).
 
 pub mod bam;
 pub mod defender;

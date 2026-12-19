@@ -4,7 +4,7 @@
 //!
 //! Media (WHIP/WHEP): `/media/*` on the mock's own origin answers with a stub SDP,
 //! or relays to `media_upstream` (a local MediaMTX) for live runs; `/mock/admin`
-//! is a test admin page (`docs/WINDOWS_TESTING.md`, P8).
+//! is a test admin page (`CONTRIBUTING.md`).
 
 mod admin;
 mod api;

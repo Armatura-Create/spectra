@@ -5,7 +5,7 @@
 //! cargo run -p spectra-collect --example dump > dump.json
 //! ```
 //!
-//! Nothing is sent anywhere. Check the output with `docs/WINDOWS_TESTING.md`.
+//! Nothing is sent anywhere. Check the output as `CONTRIBUTING.md` describes (manual checks on Windows).
 
 #[cfg(not(windows))]
 fn main() {
@@ -23,7 +23,7 @@ fn main() {
         json!({ "status": c.status, "truncated": c.truncated, "limitations": c.limitations, "errors": c.errors })
     }
 
-    // Per-collector wall time: tells which collector is slow (WINDOWS_TESTING §1, #14).
+    // Per-collector wall time: tells which collector is slow.
     let mut timings = serde_json::Map::new();
     let mut timed = |name: &str, since: std::time::Instant| {
         timings.insert(name.into(), json!(since.elapsed().as_millis() as u64));
