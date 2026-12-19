@@ -188,6 +188,43 @@ fn suppress_hides_matched_facts_from_report_rules() {
     assert_eq!(findings[0].evidence[0].fact_ref, "inventory.cs2.files[0]");
 }
 
+/// Found in the live run on Windows (2026-12-19): a backend rule correlating with
+/// the built-in suppress rule was rejected as "unresolved". Suppress rules run
+/// first and produce a finding, so `finding` on them must work.
+#[test]
+fn findings_of_suppress_rules_can_be_correlated() {
+    let builtin = builtin().unwrap();
+    let rules = ruleset(json!([
+        {
+            "id": "allow-overlay", "version": 1, "title": "t", "category": "allow",
+            "severity": "info", "confidence": "high", "evidence_class": "observable",
+            "explanation": "known overlay", "effect": "suppress",
+            "when": { "match": { "fact": "inventory.cs2.files", "where": [
+                { "field": "path", "is": { "glob": "*\\dxgi.dll" } } ] } }
+        },
+        rule("overlay-and-launch", json!({ "all": [
+            { "finding": "allow-overlay" },
+            { "match": { "fact": "inventory.cs2", "where": [
+                { "field": "build_id", "is": { "exists": true } } ] } } ] })),
+        rule("never", json!({ "finding": "builtin/known-unsigned-valve-modules" })),
+    ]));
+    let (engine, rejected) = Engine::compile(&[
+        (&builtin, RuleSource::Builtin),
+        (&rules, RuleSource::Backend),
+    ]);
+    assert!(rejected.is_empty(), "{rejected:?}");
+    let findings = engine.evaluate(&example_report());
+    assert_eq!(ids(&findings), ["allow-overlay", "overlay-and-launch"]);
+    // Evidence of the suppress finding is inherited; the built-in suppress rule
+    // did not fire on this report, so the rule referring to it is just false.
+    assert!(
+        findings[1]
+            .evidence
+            .iter()
+            .any(|e| e.fact_ref == "inventory.cs2.files[0]")
+    );
+}
+
 #[test]
 fn operators_and_missing_fields() {
     let rules = ruleset(json!([
@@ -397,4 +434,44 @@ fn published_example_rulesets_compile_without_rejections() {
         checked += 1;
     }
     assert!(checked >= 2);
+}
+
+/// P6 acceptance: a pattern that is catastrophic for backtracking engines runs
+/// in linear time here, and backtracking-only syntax is refused, not emulated.
+#[test]
+fn redos_patterns_stay_linear_and_backreferences_are_rejected() {
+    let mut report = example_report();
+    let hostile = format!("{}!", "a".repeat(200_000));
+    report["inventory"]["processes"] = Value::Array(
+        (0..20)
+            .map(|pid| json!({ "pid": pid, "name": "x.exe", "command_line": hostile.clone() }))
+            .collect(),
+    );
+    let rules = ruleset(json!([
+        rule(
+            "redos",
+            json!({ "match": { "fact": "inventory.processes", "where": [
+                { "field": "command_line", "is": { "regex": "^(a+)+$" } } ] } })
+        ),
+        rule(
+            "backreference",
+            json!({ "match": { "fact": "inventory.processes", "where": [
+                { "field": "command_line", "is": { "regex": "(a)\\1" } } ] } })
+        ),
+        rule(
+            "lookahead",
+            json!({ "match": { "fact": "inventory.processes", "where": [
+                { "field": "command_line", "is": { "regex": "a(?=b)" } } ] } })
+        ),
+    ]));
+    let (engine, rejected) = Engine::compile(&[(&rules, RuleSource::Backend)]);
+    let rejected: Vec<_> = rejected.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(rejected, ["backreference", "lookahead"]);
+
+    let started = std::time::Instant::now();
+    let findings = engine.evaluate(&report);
+    let elapsed = started.elapsed();
+    assert!(findings.is_empty(), "the string ends with `!`");
+    // 4 MB of input; a backtracking engine would not finish this in years.
+    assert!(elapsed < std::time::Duration::from_secs(5), "{elapsed:?}");
 }

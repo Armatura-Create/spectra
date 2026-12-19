@@ -7,17 +7,48 @@
 //!   `PROCESS_QUERY_LIMITED_INFORMATION` only, never memory/module access (D12, D23);
 //! - an access error is a check status (`unavailable`/`partial`), never a panic.
 //!
-//! NOT YET RUN ON WINDOWS: compiled with `cargo xwin check` only (see
-//! `docs/WINDOWS_TESTING.md`).
+//! Run on Windows 11 (`docs/WINDOWS_TESTING.md`, `tests/windows.rs`).
 
 pub mod displays;
 pub mod identity;
 pub mod os;
+pub mod probes;
 pub mod process;
 pub mod signature;
 
+use std::marker::PhantomData;
+
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+use windows::Win32::System::Diagnostics::Debug::{
+    SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetThreadErrorMode, THREAD_ERROR_MODE,
+};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+/// While alive, file errors on this thread fail instead of showing a system
+/// dialog ("There is no disk in the drive"). Restores the previous mode on drop.
+/// Not `Send`: the mode belongs to the thread that set it.
+pub struct QuietErrorDialogs(Option<THREAD_ERROR_MODE>, PhantomData<*const ()>);
+
+pub fn quiet_error_dialogs() -> QuietErrorDialogs {
+    let mut previous = THREAD_ERROR_MODE(0);
+    // SAFETY: `previous` is a valid out pointer; the call affects this thread only.
+    let set = unsafe {
+        SetThreadErrorMode(
+            SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
+            Some(&mut previous),
+        )
+    };
+    QuietErrorDialogs(set.is_ok().then_some(previous), PhantomData)
+}
+
+impl Drop for QuietErrorDialogs {
+    fn drop(&mut self) {
+        if let Some(previous) = self.0 {
+            // SAFETY: restores the mode saved on this same thread (the guard is !Send).
+            let _ = unsafe { SetThreadErrorMode(previous, None) };
+        }
+    }
+}
 
 /// A handle we opened and must close.
 pub(crate) struct OwnedHandle(pub(crate) HANDLE);

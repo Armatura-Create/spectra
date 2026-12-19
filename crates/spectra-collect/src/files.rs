@@ -5,9 +5,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
-use spectra_protocol::report::{FileMeta, HashSkip, SignatureInfo};
-#[cfg(not(windows))]
-use spectra_protocol::report::{SignatureKind, SignatureStatus};
+use spectra_protocol::report::{FileMeta, HashSkip, SignatureInfo, SignatureKind, SignatureStatus};
 
 /// Files larger than this are not hashed (DESIGN §9.4).
 pub const MAX_HASH_BYTES: u64 = 256 * 1024 * 1024;
@@ -24,9 +22,39 @@ pub fn has_extension(path: &Path, extensions: &[&str]) -> bool {
         .is_some_and(|e| extensions.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
+/// Which parts of [`FileMeta`] to collect (probes ask for parts, D6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileParts {
+    /// Size, timestamps and PE version info.
+    pub metadata: bool,
+    pub sha256: bool,
+    pub signature: bool,
+}
+
+impl FileParts {
+    pub const ALL: Self = Self {
+        metadata: true,
+        sha256: true,
+        signature: true,
+    };
+}
+
 /// Metadata, SHA-256 (bounded) and, on Windows, Authenticode and version info.
 pub fn file_meta(path: &Path) -> FileMeta {
+    file_meta_parts(path, FileParts::ALL)
+}
+
+/// [`file_meta`] limited to `parts`; what was not asked for stays empty
+/// (`signature.status = not_checked`).
+pub fn file_meta_parts(path: &Path, parts: FileParts) -> FileMeta {
     let display = path.display().to_string();
+    let signature = |path| {
+        if parts.signature {
+            signature(path)
+        } else {
+            not_checked()
+        }
+    };
     let metadata = match std::fs::metadata(path) {
         Ok(m) => m,
         Err(e) => {
@@ -36,13 +64,15 @@ pub fn file_meta(path: &Path) -> FileMeta {
                 created: None,
                 modified: None,
                 sha256: None,
-                sha256_skipped: Some(skip_reason(&e)),
+                sha256_skipped: parts.sha256.then(|| skip_reason(&e)),
                 signature: signature(path),
                 version_info: None,
             };
         }
     };
-    let (sha256, sha256_skipped) = if metadata.len() > MAX_HASH_BYTES {
+    let (sha256, sha256_skipped) = if !parts.sha256 {
+        (None, None)
+    } else if metadata.len() > MAX_HASH_BYTES {
         (None, Some(HashSkip::TooLarge))
     } else {
         match sha256_file(path) {
@@ -50,15 +80,31 @@ pub fn file_meta(path: &Path) -> FileMeta {
             Err(e) => (None, Some(skip_reason(&e))),
         }
     };
+    let with_metadata = parts.metadata;
     FileMeta {
         path: display,
-        size: Some(metadata.len()),
-        created: metadata.created().ok().and_then(crate::rfc3339_system),
-        modified: metadata.modified().ok().and_then(crate::rfc3339_system),
+        size: with_metadata.then_some(metadata.len()),
+        created: with_metadata
+            .then(|| metadata.created().ok().and_then(crate::rfc3339_system))
+            .flatten(),
+        modified: with_metadata
+            .then(|| metadata.modified().ok().and_then(crate::rfc3339_system))
+            .flatten(),
         sha256,
         sha256_skipped,
         signature: signature(path),
-        version_info: version_info(path),
+        version_info: with_metadata.then(|| version_info(path)).flatten(),
+    }
+}
+
+/// Signature state for a file whose signature was not checked.
+pub fn not_checked() -> SignatureInfo {
+    SignatureInfo {
+        status: SignatureStatus::NotChecked,
+        kind: SignatureKind::None,
+        signer: None,
+        issuer: None,
+        signed_at: None,
     }
 }
 
@@ -136,13 +182,7 @@ fn version_info(path: &Path) -> Option<spectra_protocol::report::VersionInfo> {
 /// Authenticode exists only on Windows.
 #[cfg(not(windows))]
 fn signature(_path: &Path) -> SignatureInfo {
-    SignatureInfo {
-        status: SignatureStatus::NotChecked,
-        kind: SignatureKind::None,
-        signer: None,
-        issuer: None,
-        signed_at: None,
-    }
+    not_checked()
 }
 
 #[cfg(not(windows))]

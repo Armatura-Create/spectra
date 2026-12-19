@@ -113,6 +113,28 @@
         }
       ],
       "inventory_ref": null
+    },
+    {
+      "id": "probes",
+      "stage": "probes",
+      "status": "completed",
+      "duration_ms": 41,
+      "coverage": null,
+      "truncated": false,
+      "limitations": [],
+      "errors": [],
+      "inventory_ref": "inventory.probes"
+    },
+    {
+      "id": "rules",
+      "stage": "analysis",
+      "status": "completed",
+      "duration_ms": 3,
+      "coverage": null,
+      "truncated": false,
+      "limitations": [],
+      "errors": [],
+      "inventory_ref": null
     }
   ],
   "findings": [
@@ -297,7 +319,7 @@
         "exists": true,
         "file": null,
         "registry": {
-          "last_write": "2026-11-30T19:00:00Z",
+          "last_write": null,
           "value_type": "sz",
           "value": "C:\\Users\\player\\AppData\\Roaming\\ExampleLoader"
         },

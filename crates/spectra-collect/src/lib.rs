@@ -1,9 +1,9 @@
-//! SPECTRA collectors (phase P4): read-only facts about the Windows system and
+//! SPECTRA collectors (phases P4–P6): read-only facts about the Windows system and
 //! the CS2 installation (DESIGN §9).
 //!
 //! Layout:
-//! - platform-independent parsing and file walking (`vdf`, `steam`, `cs2`, `files`),
-//!   tested on any OS;
+//! - platform-independent parsing and file walking (`vdf`, `steam`, `cs2`, `files`,
+//!   `probes`), tested on any OS;
 //! - `win`: the only place with `unsafe` and Windows API calls (`cfg(windows)`).
 //!
 //! Every collector returns a [`Collected`] value with an honest status: missing
@@ -12,6 +12,7 @@
 pub mod appx;
 pub mod cs2;
 pub mod files;
+pub mod probes;
 pub mod redact;
 pub mod steam;
 pub mod vdf;
@@ -67,6 +68,22 @@ impl<T> Collected<T> {
             self.status = CheckStatus::Partial;
         }
     }
+
+    /// Takes over another part of the same check: its notes, truncation and
+    /// status (see [`combined_status`]); returns its value.
+    pub fn absorb<U>(&mut self, other: Collected<U>) -> U {
+        self.status = combined_status(self.status, other.status);
+        self.truncated |= other.truncated;
+        self.limitations.extend(other.limitations);
+        self.errors.extend(other.errors);
+        other.value
+    }
+}
+
+/// Status of a check made of two parts: the same status if both agree,
+/// otherwise `partial` (some of it was done, some was not).
+pub fn combined_status(a: CheckStatus, b: CheckStatus) -> CheckStatus {
+    if a == b { a } else { CheckStatus::Partial }
 }
 
 /// Unix seconds → RFC 3339 UTC.
@@ -81,4 +98,26 @@ pub fn rfc3339_system(t: std::time::SystemTime) -> Option<String> {
     time::OffsetDateTime::from(t)
         .format(&time::format_description::well_known::Rfc3339)
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parts_of_a_check_combine_honestly() {
+        let mut whole = Collected::completed(1);
+        let part = Collected::unavailable(2, "steam_not_installed_for_player");
+        assert_eq!(whole.absorb(part), 2);
+        assert_eq!(whole.status, CheckStatus::Partial);
+        assert_eq!(whole.limitations, ["steam_not_installed_for_player"]);
+
+        let mut both = Collected::unavailable((), "a");
+        both.absorb(Collected::unavailable((), "b"));
+        assert_eq!(both.status, CheckStatus::Unavailable);
+        assert_eq!(
+            combined_status(CheckStatus::Completed, CheckStatus::Completed),
+            CheckStatus::Completed
+        );
+    }
 }

@@ -111,18 +111,10 @@ fn list(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
     paths
 }
 
-/// Inventory of the installation. Per-account configs come only from the *active*
-/// Steam account's `userdata\<id>\730\local\cfg` (D36): other people on the same PC
-/// are not being checked. `window_since` (Unix seconds) bounds the module record (D14).
-pub fn inventory(
-    steam_root: &Path,
-    location: &Cs2Location,
-    active_account: Option<u32>,
-    launch_options: Option<String>,
-    window_since: i64,
-) -> Collected<Cs2Inventory> {
+/// `cs2.install` (DESIGN §9.5): build, launch options and the executables in the
+/// game's binary directories.
+pub fn install(location: &Cs2Location, launch_options: Option<String>) -> Collected<Cs2Inventory> {
     let mut missing = Vec::new();
-
     let mut game_files = Vec::new();
     for dir in BINARY_DIRS {
         let dir = join_all(&location.install, dir);
@@ -135,8 +127,34 @@ pub fn inventory(
     let files_truncated = game_files.len() > MAX_GAME_FILES;
     game_files.truncate(MAX_GAME_FILES);
 
+    let mut collected = Collected::completed(Cs2Inventory {
+        install_path: Some(location.install.display().to_string()),
+        build_id: location.manifest.build_id.clone(),
+        launch_options,
+        files: game_files.iter().map(|p| files::file_meta(p)).collect(),
+        ..empty()
+    });
+    for dir in missing {
+        // Stable code in `limitations`, the path in the error message.
+        collected.note("missing_directory", dir);
+    }
+    if files_truncated {
+        collected.mark_truncated();
+    }
+    collected
+}
+
+/// `cs2.artifacts` (DESIGN §9.8): `.cfg`/`.vcfg` files, the demo list and CS2's
+/// module record. Per-account files come only from the *active* Steam account's
+/// `userdata\<id>\730\local\cfg` (D36): other people on the same PC are not being
+/// checked. `window_since` (Unix seconds) bounds the module record (D14).
+pub fn artifacts(
+    steam_root: &Path,
+    location: &Cs2Location,
+    active_account: Option<u32>,
+    window_since: i64,
+) -> Collected<Cs2Inventory> {
     let mut config_dirs = vec![join_all(&location.install, CONFIG_DIR)];
-    let no_active_account = active_account.is_none();
     let user_config_dir = active_account.map(|id| {
         join_all(
             steam_root,
@@ -170,15 +188,12 @@ pub fn inventory(
     demos.truncate(MAX_DEMOS);
 
     let mut collected = Collected::completed(Cs2Inventory {
-        install_path: Some(location.install.display().to_string()),
-        build_id: location.manifest.build_id.clone(),
-        launch_options,
-        files: game_files.iter().map(|p| files::file_meta(p)).collect(),
         configs,
         demos,
         trusted_launch,
+        ..empty()
     });
-    if no_active_account {
+    if active_account.is_none() {
         // D36: without a logged-in account we do not guess whose configs to read.
         collected
             .limitations
@@ -189,14 +204,62 @@ pub fn inventory(
             .limitations
             .push("trusted_launch_oldest_entries_not_read".into());
     }
-    for dir in missing {
-        // Stable code in `limitations`, the path in the error message.
-        collected.note("missing_directory", dir);
-    }
-    if files_truncated || configs_truncated || demos_truncated || modules_truncated {
+    if configs_truncated || demos_truncated || modules_truncated {
         collected.mark_truncated();
     }
     collected
+}
+
+/// [`install`] and [`artifacts`] together (for `examples/dump.rs`).
+pub fn inventory(
+    steam_root: &Path,
+    location: &Cs2Location,
+    active_account: Option<u32>,
+    launch_options: Option<String>,
+    window_since: i64,
+) -> Collected<Cs2Inventory> {
+    let mut collected = install(location, launch_options);
+    let part = collected.absorb(artifacts(
+        steam_root,
+        location,
+        active_account,
+        window_since,
+    ));
+    merge(&mut collected.value, part);
+    collected
+}
+
+fn empty() -> Cs2Inventory {
+    Cs2Inventory {
+        install_path: None,
+        build_id: None,
+        launch_options: None,
+        files: Vec::new(),
+        configs: Vec::new(),
+        demos: Vec::new(),
+        trusted_launch: None,
+    }
+}
+
+/// Adds what `part` has to `into` (the two checks fill different fields).
+/// Exhaustive destructuring: a new field is a compile error until merged.
+pub fn merge(into: &mut Cs2Inventory, part: Cs2Inventory) {
+    let Cs2Inventory {
+        install_path,
+        build_id,
+        launch_options,
+        files,
+        configs,
+        demos,
+        trusted_launch,
+    } = part;
+    into.install_path = into.install_path.take().or(install_path);
+    into.build_id = into.build_id.take().or(build_id);
+    into.launch_options = into.launch_options.take().or(launch_options);
+    into.files.extend(files);
+    into.configs.extend(configs);
+    into.demos.extend(demos);
+    into.trusted_launch = into.trusted_launch.take().or(trusted_launch);
 }
 
 /// Third-party modules CS2 recorded within the window, with their files as they
@@ -494,6 +557,32 @@ mod tests {
             Path::new(&missing.message)
                 .ends_with(join_all(Path::new(""), &["csgo", "bin", "win64"]))
         );
+    }
+
+    #[test]
+    fn install_and_artifacts_are_separate_checks() {
+        let dir = TempDir::new("cs2-split");
+        let steam = fake_install(&dir);
+        let location = locate(&steam).unwrap();
+
+        let install = install(&location, None);
+        assert_eq!(install.value.files.len(), 2);
+        assert!(install.value.configs.is_empty() && install.value.trusted_launch.is_none());
+        assert_eq!(install.errors[0].code, "missing_directory");
+
+        let artifacts = artifacts(&steam, &location, None, 0);
+        assert!(artifacts.value.files.is_empty() && artifacts.value.install_path.is_none());
+        assert_eq!(
+            artifacts.value.configs.len(),
+            1,
+            "no account: game configs only (D36)"
+        );
+        assert!(artifacts.value.trusted_launch.is_none());
+        assert_eq!(
+            artifacts.limitations,
+            ["no_active_steam_account_user_configs_skipped"]
+        );
+        assert_eq!(artifacts.status, CheckStatus::Completed);
     }
 
     #[test]

@@ -1,11 +1,14 @@
-//! SPECTRA client core (phase P3): everything between "we know the session source"
-//! and "the session ended", without UI, WebRTC or Windows collectors.
+//! SPECTRA client core (phases P3, P6): everything between "we know the session
+//! source" and "the session ended", without UI and WebRTC. The collectors live in
+//! `spectra-collect` and the rule engine in `spectra-rules`; [`scan`] runs both.
 //!
 //! Flow (DESIGN §8): [`session::resolve`] → consent (UI) → [`session::claim`] →
 //! [`session::ActiveSession`] (heartbeat, control events, scan via [`scan`],
 //! report via [`report`], chat, end).
 
+pub mod analysis;
 pub mod api;
+pub mod checks;
 pub mod error;
 pub mod report;
 pub mod retry;

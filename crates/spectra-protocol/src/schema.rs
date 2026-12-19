@@ -48,10 +48,98 @@ documents! {
     "problem" => crate::problem::Problem,
 }
 
+/// Paths in `value` that the schema of document `name` does not declare, e.g.
+/// `inventory.processes[2].extra`. The generated schemas allow unknown fields
+/// (receivers must tolerate MINOR additions), so a producer checks its own
+/// output with this: every field the client sends must be in the schema
+/// (AGENTS.md §5). Unknown `name` → `["<unknown document>"]`.
+pub fn undeclared_fields(name: &str, value: &Value) -> Vec<String> {
+    let Some(schema) = schema(name).and_then(|s| serde_json::to_value(s).ok()) else {
+        return vec!["<unknown document>".into()];
+    };
+    let mut out = Vec::new();
+    walk(&schema, &schema, value, "", &mut out);
+    out
+}
+
+/// Follows `$ref` and picks the structured branch of `anyOf`/`oneOf` (`Option`).
+fn resolve<'a>(root: &'a Value, mut node: &'a Value) -> &'a Value {
+    for _ in 0..32 {
+        if let Some(reference) = node.get("$ref").and_then(Value::as_str) {
+            let name = reference.trim_start_matches("#/$defs/");
+            match root.get("$defs").and_then(|d| d.get(name)) {
+                Some(target) => node = target,
+                None => return &Value::Null,
+            }
+        } else if let Some(options) = node
+            .get("anyOf")
+            .or_else(|| node.get("oneOf"))
+            .and_then(Value::as_array)
+        {
+            let structured = options.iter().find(|o| {
+                let o = resolve(root, o);
+                o.get("properties").is_some() || o.get("items").is_some()
+            });
+            match structured.or_else(|| options.first()) {
+                Some(option) => node = option,
+                None => return &Value::Null,
+            }
+        } else {
+            return node;
+        }
+    }
+    &Value::Null
+}
+
+fn walk(root: &Value, node: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
+    let node = resolve(root, node);
+    match value {
+        Value::Object(map) => {
+            let properties = node.get("properties");
+            for (key, child) in map {
+                let child_path = if path.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{path}.{key}")
+                };
+                match properties.and_then(|p| p.get(key)) {
+                    Some(declared) => walk(root, declared, child, &child_path, out),
+                    None => out.push(child_path),
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(item_schema) = node.get("items") {
+                for (i, item) in items.iter().enumerate() {
+                    walk(root, item_schema, item, &format!("{path}[{i}]"), out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn undeclared_fields_are_found_at_any_depth() {
+        let example =
+            std::fs::read_to_string(spec_dir().join("examples/report.typical.json")).unwrap();
+        let mut report: Value = serde_json::from_str(&example).unwrap();
+        assert_eq!(undeclared_fields("report", &report), Vec::<String>::new());
+
+        report["inventory"]["processes"][0]["image"]["signature"]["extra"] = Value::Bool(true);
+        report["rules"]["note"] = Value::from("x");
+        let mut found = undeclared_fields("report", &report);
+        found.sort();
+        assert_eq!(
+            found,
+            ["inventory.processes[0].image.signature.extra", "rules.note"]
+        );
+    }
 
     fn spec_dir() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec")

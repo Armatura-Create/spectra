@@ -1,25 +1,27 @@
-//! Headless dev client: the whole session flow without UI, against a backend that
-//! uses a development CA (the mock server). Development tool only.
+//! Headless dev client: the whole session flow without UI — a real scan of this
+//! machine with the backend's probes and rules — against a backend that uses a
+//! development CA (the mock server). Development tool only: run it on your own
+//! machine; the report goes to the mock and, with `--print-sent`, to stdout.
 //!
 //! ```sh
 //! cargo run -p mock-server -- --rules --chat           # prints a file name and the CA path
 //! SPECTRA_DEV_CA=mock-server-data/mock-ca.pem \
 //!   cargo run -p spectra-core --features dev-ca --example headless -- \
-//!   SPECTRA_localhost~8443_<CODE>.exe --i-am-testing
+//!   SPECTRA_localhost~8443_<CODE>.exe --i-am-testing [--print-sent]
 //! ```
+//!
+//! On Windows run it from an elevated terminal, as the client always is (D11).
 //!
 //! Consent is given automatically, so the `--i-am-testing` flag is mandatory.
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use spectra_core::report::{ReportParts, build, unknown_environment};
-use spectra_core::scan::{Check, CheckOutcome, run_checks};
+use spectra_core::report::sent_view;
+use spectra_core::scan::scan;
 use spectra_core::session::{claim, consent_for, resolve};
 use spectra_core::{ApiClient, ClientConfig};
 use spectra_protocol::common::{ClientInfo, Stage};
 use spectra_protocol::events::ControlEvent;
-use spectra_protocol::report::{ChallengeState, IdentityBinding, RulesSummary, Timing};
 use spectra_protocol::session::{ConsentItem, EndReason, StageStatus, StateUpdate};
 use spectra_protocol::session_source::SessionSource;
 use tokio::sync::watch;
@@ -93,56 +95,45 @@ async fn main() -> Result<(), BoxError> {
     let heartbeat = session.spawn_heartbeat(state_rx);
     let (mut events, _events_task) = session.spawn_events();
 
-    let started = spectra_core::rfc3339_now();
-    let checks = vec![Check {
-        id: "demo.sleep".into(),
-        stage: Stage::History,
-        timeout: Duration::from_secs(5),
-        run: Box::new(|_| {
-            std::thread::sleep(Duration::from_millis(500));
-            CheckOutcome::completed(None)
-        }),
-    }];
-    let (checks, inventory) = run_checks(checks, Duration::from_secs(600), |stage, done, total| {
+    let started = std::time::Instant::now();
+    let report = scan(session.scan_request(client_info), |stage, done, total| {
         let percent = u8::try_from(done * 100 / total.max(1)).unwrap_or(100);
         state_tx.send_modify(|s| {
             s.stage = stage;
             s.percent = percent;
         });
     })
-    .await;
+    .await?;
     state_tx.send_modify(|s| {
         s.stage = Stage::Upload;
         s.percent = 100;
     });
+    println!("Scan:       {:.1} s", started.elapsed().as_secs_f64());
+    for check in &report.checks {
+        println!(
+            "  {:<18} {:?} {}",
+            check.id,
+            check.status,
+            check.limitations.join(", ")
+        );
+    }
+    for finding in &report.findings {
+        println!(
+            "  finding    {:?}/{:?} {} ({} refs)",
+            finding.severity,
+            finding.confidence,
+            finding.title,
+            finding.evidence.len()
+        );
+    }
+    for rejected in &report.rules.rejected {
+        println!("  rejected   {}: {}", rejected.id, rejected.reason);
+    }
+    if args.iter().any(|a| a == "--print-sent") {
+        // "What was sent" as the player will see it (D10): to stdout only.
+        println!("{}", serde_json::to_string_pretty(&sent_view(&report)?)?);
+    }
 
-    let report = build(ReportParts {
-        session_id: session.session_id().into(),
-        client: client_info,
-        rules: RulesSummary {
-            builtin_version: "0".into(),
-            backend_ruleset: session.info().ruleset.clone(),
-            rejected: vec![],
-        },
-        timing: Timing {
-            started_at: started,
-            finished_at: spectra_core::rfc3339_now(),
-            duration_ms: 500,
-            clock_skew_ms: session.clock_offset_secs() * 1000,
-        },
-        environment: unknown_environment(),
-        identity_binding: IdentityBinding {
-            steam: None,
-            challenge: ChallengeState {
-                issued: session.claim_response().challenge.is_some(),
-                displayed_at: None,
-            },
-            limitations: vec!["not_collected".into()],
-        },
-        checks,
-        findings: vec![],
-        inventory,
-    })?;
     println!(
         "Upload:     {:?} ({})",
         session.upload_report(&report).await?,

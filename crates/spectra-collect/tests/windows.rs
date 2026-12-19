@@ -6,8 +6,10 @@
 
 use std::path::{Path, PathBuf};
 
+use spectra_collect::probes::{self, ProbeContext, code};
 use spectra_collect::win::{displays, identity, os, process, signature};
-use spectra_protocol::report::{SignatureKind, SignatureStatus};
+use spectra_protocol::report::{CheckStatus, ProbeResult, SignatureKind, SignatureStatus};
+use spectra_protocol::rules::{Probe, ProbeData, ProbeKind};
 
 #[test]
 fn system_dll_is_valid_through_a_catalog_or_embedded_signature() {
@@ -167,4 +169,230 @@ fn identity_os_and_displays_have_values() {
     let (info, _) = os::os_info().value;
     assert!(info.build >= 19045, "Windows 10 22H2 or newer: {info:?}");
     let _ = displays::monitor_count(); // CI runners may have no monitor: must not fail
+}
+
+fn probe(
+    id: &str,
+    kind: ProbeKind,
+    path: &str,
+    value: Option<&str>,
+    collect: &[ProbeData],
+) -> Probe {
+    Probe {
+        id: id.into(),
+        kind,
+        path: path.into(),
+        value_name: value.map(Into::into),
+        collect: collect.to_vec(),
+    }
+}
+
+fn run_probes(probes: &[Probe], context: &ProbeContext) -> Vec<ProbeResult> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    probes::run(probes, context, deadline).value
+}
+
+/// D27 on a real registry: DWORD/QWORD/SZ/EXPAND_SZ as strings, other types
+/// refused without reading their data, missing keys and values `exists: false`.
+#[test]
+fn registry_probes_read_values_of_allowed_types_only() {
+    use ProbeData::*;
+    use ProbeKind::*;
+    const CV: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    let player = identity::elevation().value.interactive_sid;
+    let context = ProbeContext {
+        player_sid: player,
+        ..ProbeContext::default()
+    };
+    let probes = [
+        probe(
+            "build",
+            RegistryValue,
+            CV,
+            Some("CurrentBuild"),
+            &[Exists, Value],
+        ),
+        probe(
+            "major",
+            RegistryValue,
+            CV,
+            Some("CurrentMajorVersionNumber"),
+            &[Value],
+        ),
+        probe(
+            "installed",
+            RegistryValue,
+            CV,
+            Some("InstallTime"),
+            &[Value],
+        ),
+        probe("key", RegistryKey, CV, None, &[Exists, Metadata]),
+        probe(
+            "missing-key",
+            RegistryKey,
+            r"HKLM\SOFTWARE\SpectraDefinitelyMissing",
+            None,
+            &[Exists],
+        ),
+        probe(
+            "missing-value",
+            RegistryValue,
+            CV,
+            Some("SpectraMissing"),
+            &[Exists, Value],
+        ),
+        probe(
+            "temp",
+            RegistryValue,
+            r"HKCU\Environment",
+            Some("TEMP"),
+            &[Value],
+        ),
+        probe(
+            "multi",
+            RegistryValue,
+            r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager",
+            Some("BootExecute"),
+            &[Value],
+        ),
+    ];
+    let results = run_probes(&probes, &context);
+    let by_id = |id: &str| results.iter().find(|r| r.probe_id == id).unwrap();
+    let value = |id: &str| {
+        let r = by_id(id);
+        let registry = r.registry.as_ref().unwrap_or_else(|| panic!("{r:?}"));
+        (
+            registry.value_type.clone().unwrap(),
+            registry.value.clone().unwrap(),
+        )
+    };
+
+    let (ty, build) = value("build");
+    assert_eq!(ty, "sz");
+    assert!(build.parse::<u32>().unwrap() >= 19045);
+    let (ty, major) = value("major");
+    assert_eq!((ty.as_str(), major.as_str()), ("dword", "10"));
+    let (ty, installed) = value("installed");
+    assert_eq!(ty, "qword");
+    assert!(
+        installed.parse::<u64>().unwrap() > 1 << 53,
+        "a FILETIME, beyond safe integers"
+    );
+
+    let key = by_id("key");
+    assert_eq!(key.exists, Some(true));
+    assert!(key.registry.as_ref().unwrap().last_write.is_some());
+    assert_eq!(by_id("missing-key").exists, Some(false));
+    assert_eq!(by_id("missing-value").exists, Some(false));
+
+    // Unexpanded, as stored, from the player's hive.
+    let (ty, temp) = value("temp");
+    assert_eq!(ty, "expand_sz");
+    assert!(temp.contains('%'), "{temp}");
+
+    let multi = by_id("multi");
+    assert_eq!(multi.exists, Some(true));
+    assert_eq!(multi.error.as_deref(), Some(code::UNSUPPORTED_VALUE_TYPE));
+    assert!(multi.registry.is_none(), "no data from a refused type");
+}
+
+/// Variables come from the player's profile in the registry, not from this
+/// process's environment (which belongs to another account after an
+/// over-the-shoulder UAC prompt).
+#[test]
+fn player_variables_and_drive_checks() {
+    let player = identity::elevation().value.interactive_sid;
+    let (variables, notes) = spectra_collect::win::probes::variables(player.as_deref());
+    let profile = variables.get("%USERPROFILE%").expect("profile resolved");
+    assert!(profile.is_dir(), "{profile:?}");
+    let appdata = variables.get("%APPDATA%").unwrap();
+    assert!(
+        appdata.starts_with(profile) && appdata.is_dir(),
+        "{appdata:?}"
+    );
+    assert!(variables.get("%LOCALAPPDATA%").unwrap().is_dir());
+    assert!(variables.get("%PROGRAMDATA%").unwrap().is_dir());
+    assert!(variables.get("%PROGRAMFILES%").unwrap().is_dir());
+    assert!(variables.get("%PROGRAMFILES(X86)%").unwrap().is_dir());
+    if player.is_some() {
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    use spectra_collect::win::probes::drive;
+    let system_drive = std::env::var("SystemDrive").unwrap();
+    assert_eq!(
+        drive(&PathBuf::from(format!("{system_drive}\\x"))),
+        Ok(true)
+    );
+    let unused = (b'D'..=b'Z')
+        .map(char::from)
+        .find(|l| !Path::new(&format!("{l}:\\")).exists())
+        .unwrap();
+    assert_eq!(drive(&PathBuf::from(format!("{unused}:\\x"))), Ok(false));
+    assert_eq!(
+        drive(Path::new(r"\\server\share\x")),
+        Err(code::NETWORK_PATH)
+    );
+
+    let context = ProbeContext {
+        variables,
+        player_sid: player,
+    };
+    let results = run_probes(
+        &[
+            probe(
+                "folder",
+                ProbeKind::File,
+                "%APPDATA%\\Microsoft",
+                None,
+                &[ProbeData::Exists],
+            ),
+            probe(
+                "var-not-allowed",
+                ProbeKind::File,
+                "%SystemRoot%\\x",
+                None,
+                &[ProbeData::Exists],
+            ),
+            probe(
+                "absent-drive",
+                ProbeKind::File,
+                &format!("{unused}:\\cheat.exe"),
+                None,
+                &[ProbeData::Exists],
+            ),
+            probe(
+                "kernel32",
+                ProbeKind::File,
+                &format!("{system_drive}\\Windows\\System32\\kernel32.dll"),
+                None,
+                &[ProbeData::Signature, ProbeData::Metadata],
+            ),
+        ],
+        &context,
+    );
+    assert_eq!(results[0].probe_id, "absent-drive");
+    assert_eq!(results[0].exists, Some(false));
+    assert_eq!(results[1].exists, Some(true)); // folder
+    let kernel32 = results[2].file.as_ref().unwrap();
+    assert_eq!(kernel32.signature.status, SignatureStatus::Valid);
+    assert!(kernel32.size.is_some() && kernel32.sha256.is_none());
+    assert_eq!(results[3].error.as_deref(), Some(code::INVALID_PATH)); // %SystemRoot% is not allowed
+}
+
+#[test]
+fn probe_check_status_reflects_errors() {
+    let results = probes::run(
+        &[probe(
+            "x",
+            ProbeKind::File,
+            r"C:\a\COM1",
+            None,
+            &[ProbeData::Exists],
+        )],
+        &ProbeContext::default(),
+        std::time::Instant::now() + std::time::Duration::from_secs(5),
+    );
+    assert_eq!(results.status, CheckStatus::Partial);
+    assert_eq!(results.value[0].error.as_deref(), Some(code::DEVICE_NAME));
 }

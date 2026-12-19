@@ -76,17 +76,41 @@ tracerpt openprocess.etl -o openprocess.xml -of XML -y
 2. Выбрать процесс `cargo`/`dump.exe` во время работы dump (можно поставить точку останова или запустить dump в цикле).
 3. Убедиться, что хэндл на `cs2.exe` (если виден) имеет доступ **только** `Query limited information` (0x1000). Любые `VM Read`, `VM Write`, `Query information` (0x400) — баг, остановить работу.
 
-## 2. P3 — ядро против mock-сервера
+## 2. P3, P6 — ядро с настоящим сканом против отдельного mock-сервера
 
 ```powershell
 cargo run -p mock-server -- --rules --chat --challenge
-# в другом окне:
-$env:SPECTRA_DEV_CA = "mock-server-data\mock-ca.pem"
-cargo run -p spectra-core --features dev-ca --example headless -- SPECTRA_localhost~8443_<КОД>.exe --i-am-testing
+# или со своим набором проб и правил: --ruleset мой-набор.json --chat
 ```
 
-Ожидание: как на macOS — claim, загрузка отчёта `Created`, события от `/mock`, завершение.
+Во втором окне, **повышенном** (клиент всегда работает с правами администратора, D11):
 
-## 3. P0 — спайк (ещё не начат)
+```powershell
+$env:SPECTRA_DEV_CA = "mock-server-data\mock-ca.pem"
+cargo run --release -p spectra-core --features dev-ca --example headless -- SPECTRA_localhost~8443_<КОД>.exe --i-am-testing --print-sent > headless.log
+```
 
-См. `docs/PHASES.md`, P0: WebView2 с правами администратора, `getDisplayMedia`/микрофон (в т.ч. под чужим аккаунтом), simulcast, WHEP, эхоподавление, удаление временной папки WebView2, имя exe с ` (1)`, Amcache.
+`--print-sent` печатает «что отправлено» (D10). Это данные с вашей машины: держите лог вне репозитория. Сессия ждёт админа. Завершить её за админа:
+
+```powershell
+'{"event":"session_ended","data":{"reason":"admin"}}' | Out-File -Encoding ascii end.json
+curl.exe --ssl-no-revoke --cacert mock-server-data\mock-ca.pem -H "Content-Type: application/json" --data "@end.json" https://localhost:8443/mock/sessions/<КОД>/events
+```
+
+`curl.exe` в Windows (Schannel) без `--ssl-no-revoke` не принимает сертификат mock-сервера: у тестового CA нет списка отзыва.
+
+Ожидание:
+- claim → скан (8 проверок, `rules` последней) → загрузка `Created` → `Ended by backend: Admin` → выход с кодом 0;
+- в отчёте нет находок `high`/`critical` на чистой машине;
+- пробы отвечают по PROTOCOL §8: имена устройств и сетевые пути не трогаются, типы реестра кроме DWORD/QWORD/SZ/EXPAND_SZ не читаются;
+- в «что отправлено» у находок нет `severity` и `confidence`.
+
+**Результат 2026-12-19** (Windows 11, с повышением и без, release):
+- скан занял 3,8–4,5 с: 302 процесса, 120 файлов CS2, 35 конфигов;
+- на наборе из 19 проб и 2 правил всё ответило как ожидалось: `cs2.exe` — хэш и подпись Valve, занятый `NTUSER.DAT` — размер без хэша, `pagefile.sys` — `too_large`, `COM1` — `device_name`, `HKCU` прочитан через `HKU\<SID игрока>`, `MULTI_SZ` — `unsupported_value_type`;
+- находки только `info`: подавленные DLL Valve, правило по пробе, корреляция;
+- найдено и исправлено: правило с `finding` на suppress-правило отклонялось как неразрешённая ссылка.
+
+## 3. P0 — спайк
+
+Сделан 2026-12-19, результаты — `docs/spike-results.md`. Не проверено: захват под чужим аккаунтом (вместе с п. 4 раздела 1).

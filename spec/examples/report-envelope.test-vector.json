@@ -47,6 +47,28 @@
         "stage": "history",
         "status": "unavailable",
         "truncated": false
+      },
+      {
+        "coverage": null,
+        "duration_ms": 41,
+        "errors": [],
+        "id": "probes",
+        "inventory_ref": "inventory.probes",
+        "limitations": [],
+        "stage": "probes",
+        "status": "completed",
+        "truncated": false
+      },
+      {
+        "coverage": null,
+        "duration_ms": 3,
+        "errors": [],
+        "id": "rules",
+        "inventory_ref": null,
+        "limitations": [],
+        "stage": "analysis",
+        "status": "completed",
+        "truncated": false
       }
     ],
     "client": {
@@ -237,7 +259,7 @@
           "file": null,
           "probe_id": "loader-reg",
           "registry": {
-            "last_write": "2026-11-30T19:00:00Z",
+            "last_write": null,
             "value": "C:\\Users\\player\\AppData\\Roaming\\ExampleLoader",
             "value_type": "sz"
           }
@@ -318,6 +340,6 @@
     "alg": "Ed25519",
     "canonicalization": "JCS-RFC8785",
     "public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
-    "value": "1FYtW2GqpHqbFIlpZtEM2tKYnieSrPMhtijQGfYrMuvYW5elWkOaYbJwmvfZbcVytYDjZkZFlECn0CJRtunXDA"
+    "value": "27BPUwkNLp6kf-0tBNKvBYapdwB8Dhygm3mPNh1MwiYTmyIA_V85mCxyKs6wcMefo9QJBT7jmRVnfO4sRP_wCw"
   }
 }

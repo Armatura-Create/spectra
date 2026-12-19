@@ -59,6 +59,9 @@ struct Args {
     challenge: bool,
     #[arg(long)]
     rules: bool,
+    /// Serve this ruleset JSON instead of the published example (implies --rules).
+    #[arg(long)]
+    ruleset: Option<PathBuf>,
     #[arg(long)]
     chat: bool,
 }
@@ -66,6 +69,10 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
     let args = Args::parse();
+    let ruleset = match &args.ruleset {
+        Some(path) => Some(serde_json::from_str(&std::fs::read_to_string(path)?)?),
+        None => None,
+    };
     let config = Config {
         bind: args.bind,
         public_host: args.host,
@@ -86,12 +93,13 @@ async fn main() -> Result<(), BoxError> {
             live_media: args.live_media,
             recording: args.recording,
             identity_challenge: args.challenge,
-            backend_rules: args.rules,
+            backend_rules: args.rules || ruleset.is_some(),
             chat: args.chat,
         },
         inventory_window_days: None,
         code_ttl_s: Some(args.code_ttl),
         max_duration_s: Some(args.max_duration),
+        ruleset,
     })?;
 
     println!(

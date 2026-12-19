@@ -94,3 +94,42 @@ fn unsafe_only_in_the_win_module() {
         }
     }
 }
+
+/// AGENTS.md §4.5: nothing is written to the registry. Keys are opened with
+/// `windows_registry::Key::open` (KEY_READ) and never created, changed or deleted.
+#[test]
+fn registry_is_read_only() {
+    const FORBIDDEN: [&str; 16] = [
+        "RegSetValue",
+        "RegSetKeyValue",
+        "RegCreateKey",
+        "RegDeleteKey",
+        "RegDeleteValue",
+        "RegDeleteTree",
+        "KEY_WRITE",
+        "KEY_ALL_ACCESS",
+        "KEY_SET_VALUE",
+        "KEY_CREATE_SUB_KEY",
+        ".set_u32(",
+        ".set_u64(",
+        ".set_string(",
+        ".set_value(",
+        ".remove_tree(",
+        ".remove_value(",
+    ];
+    for (path, text) in all_sources() {
+        for word in FORBIDDEN {
+            assert!(!text.contains(word), "{}: uses {word}", path.display());
+        }
+        // `Key::create` opens with write access; `options()` could ask for it.
+        for line in text.lines().filter(|l| {
+            l.contains("windows_registry") || l.contains("_MACHINE") || l.contains("USERS")
+        }) {
+            assert!(
+                !line.contains(".create(") && !line.contains(".options("),
+                "{}: registry key opened for writing: {line}",
+                path.display()
+            );
+        }
+    }
+}

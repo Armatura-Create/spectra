@@ -15,7 +15,9 @@ use spectra_core::{ApiClient, ClientConfig, CoreError};
 use spectra_protocol::common::{Capabilities, ClientInfo, Stage};
 use spectra_protocol::events::{AdminJoined, ControlEvent, SessionEnded, SessionEndedReason};
 use spectra_protocol::problem::ProblemCode;
-use spectra_protocol::report::{ChallengeState, IdentityBinding, RulesSummary, Timing};
+use spectra_protocol::report::{
+    ChallengeState, CheckStatus, IdentityBinding, RulesSummary, Timing,
+};
 use spectra_protocol::session::{ConsentItem, DiscoveryError, EndReason, StageStatus, StateUpdate};
 use spectra_protocol::session_source::SessionSource;
 use tokio::sync::watch;
@@ -89,9 +91,9 @@ async fn report_for(session: &ActiveSession) -> spectra_protocol::report::Report
         id: "demo.noop".into(),
         stage: Stage::Preparation,
         timeout: Duration::from_secs(5),
-        run: Box::new(|_| CheckOutcome::completed(None)),
+        run: Box::new(|_, _| CheckOutcome::completed(None)),
     }];
-    let (checks, inventory) = run_checks(checks, Duration::from_secs(10), |_, _, _| {}).await;
+    let (checks, facts) = run_checks(checks, Duration::from_secs(10), |_, _, _| {}).await;
     build(ReportParts {
         session_id: session.session_id().into(),
         client: client_info(),
@@ -117,7 +119,7 @@ async fn report_for(session: &ActiveSession) -> spectra_protocol::report::Report
         },
         checks,
         findings: vec![],
-        inventory,
+        inventory: facts.inventory,
     })
     .unwrap()
 }
@@ -206,6 +208,119 @@ async fn full_session_against_mock() {
         .unwrap()
         .unwrap();
     heartbeat.abort();
+}
+
+/// A fact reference from a finding (`inventory.processes[3]`, `environment.os`).
+fn fact_at<'a>(report: &'a serde_json::Value, fact_ref: &str) -> Option<&'a serde_json::Value> {
+    fact_ref
+        .split('.')
+        .try_fold(report, |node, part| match part.split_once('[') {
+            Some((key, index)) => node
+                .get(key)?
+                .get(index.trim_end_matches(']').parse::<usize>().ok()?),
+            None => node.get(part),
+        })
+}
+
+/// P6 acceptance: the real scan — collectors (on Windows; `unavailable`
+/// elsewhere), the backend's probes and rules, the built-in rules — gives a
+/// report the backend accepts, valid against `report.schema.json`, with no field
+/// outside the schema, and with evidence that points into the report itself.
+#[tokio::test]
+async fn real_scan_with_backend_probes_and_rules() {
+    let server = server(Config::default()).await;
+    let api = client(&server);
+    let (code, session) = start_session(&server, &api, ALL).await;
+    let mut progress = Vec::new();
+    let report =
+        spectra_core::scan::scan(session.scan_request(client_info()), |stage, done, total| {
+            progress.push((stage, done, total));
+        })
+        .await
+        .unwrap();
+
+    let ids: Vec<_> = report.checks.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "system.os",
+            "system.identity",
+            "displays",
+            "process.inventory",
+            "cs2.install",
+            "cs2.artifacts",
+            "probes",
+            "rules"
+        ],
+        "execution order, rules last"
+    );
+    assert_eq!(progress.last(), Some(&(Stage::Analysis, 8, 8)));
+    let probes: Vec<_> = report
+        .inventory
+        .probes
+        .iter()
+        .map(|p| p.probe_id.as_str())
+        .collect();
+    assert_eq!(
+        probes,
+        ["loader-dat", "loader-reg"],
+        "the example ruleset's probes"
+    );
+    if cfg!(windows) {
+        // Nothing of the example loader on a developer machine.
+        assert!(
+            report
+                .inventory
+                .probes
+                .iter()
+                .all(|p| p.exists == Some(false))
+        );
+        assert!(report.environment.os.build >= 19045);
+    }
+    let rules = report.checks.last().unwrap();
+    assert_eq!(rules.status, CheckStatus::Completed, "{rules:?}");
+    assert!(
+        report.rules.rejected.is_empty(),
+        "{:?}",
+        report.rules.rejected
+    );
+    assert_eq!(report.rules.backend_ruleset, session.info().ruleset);
+    assert_eq!(report.rules.builtin_version, spectra_rules::BUILTIN_VERSION);
+
+    let value = serde_json::to_value(&report).unwrap();
+    for finding in &report.findings {
+        for evidence in &finding.evidence {
+            assert!(
+                fact_at(&value, &evidence.fact_ref).is_some(),
+                "{}: dangling {}",
+                finding.rule_id,
+                evidence.fact_ref
+            );
+        }
+    }
+
+    assert_eq!(
+        session.upload_report(&report).await.unwrap(),
+        UploadOutcome::Created
+    );
+    let stored = server.report(&code).unwrap();
+    assert_eq!(stored, value, "the backend got exactly this report");
+    let schema = serde_json::to_value(spectra_protocol::schema::schema("report").unwrap()).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let errors: Vec<String> = validator
+        .iter_errors(&stored)
+        .map(|e| e.to_string())
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+    assert_eq!(
+        spectra_protocol::schema::undeclared_fields("report", &stored),
+        Vec::<String>::new()
+    );
+
+    // "What was sent" is the stored report minus the assessments (D10).
+    let sent = spectra_core::report::sent_view(&report).unwrap();
+    assert_eq!(sent["inventory"], stored["inventory"]);
+    assert_eq!(sent["checks"], stored["checks"]);
 }
 
 #[tokio::test]

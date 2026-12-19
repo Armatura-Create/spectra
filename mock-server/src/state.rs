@@ -75,6 +75,8 @@ pub struct Claimed {
 pub struct StoredReport {
     pub report_id: String,
     pub sha256: String,
+    /// The verified `report` object exactly as received (for tests).
+    pub report: Value,
 }
 
 /// Body of `POST /mock/sessions`.
@@ -87,6 +89,9 @@ pub struct SessionSpec {
     pub code_ttl_s: Option<u32>,
     /// Session length after claim (`max_duration_s`). Default 3600, minimum 1.
     pub max_duration_s: Option<u32>,
+    /// Ruleset served with `backend_rules`, exactly as given (its hash is pinned).
+    /// Default: `spec/examples/ruleset.rules-and-probes.json`.
+    pub ruleset: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -127,10 +132,10 @@ impl AppState {
         if caps.live_media && self.config.media_origin.is_none() {
             return Err("live_media needs --media-origin".into());
         }
-        let ruleset_json: Option<Value> = if caps.backend_rules {
-            Some(serde_json::from_str(EXAMPLE_RULESET).map_err(|e| e.to_string())?)
-        } else {
-            None
+        let ruleset_json: Option<Value> = match (caps.backend_rules, spec.ruleset) {
+            (false, _) => None,
+            (true, Some(custom)) => Some(custom),
+            (true, None) => Some(serde_json::from_str(EXAMPLE_RULESET).map_err(|e| e.to_string())?),
         };
         let (ruleset, probe_count) = match &ruleset_json {
             Some(json) => {

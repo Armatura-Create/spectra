@@ -9,7 +9,8 @@
 //! - `match`: true if at least one element of the collection satisfies every
 //!   predicate; its evidence is all such elements (capped).
 //! - `all` / `any` / `not`: boolean logic; evidence is the union of true branches.
-//! - `finding`: true if that rule produced a finding (correlation); inherits its evidence.
+//! - `finding`: true if that rule produced a finding (correlation); inherits its
+//!   evidence. Suppress rules count too: they run first and report what they hid.
 //! - `effect: suppress`: evaluated first; matched elements are invisible to
 //!   `report` rules (known-good software). Suppress rules cannot use `finding`,
 //!   need at least one predicate per `match`, and still produce a finding (with
@@ -113,7 +114,9 @@ impl Engine {
         let (suppress, report): (Vec<_>, Vec<_>) = compiled
             .into_iter()
             .partition(|c| c.rule.effect == Effect::Suppress);
-        let report = order_by_dependencies(report, &mut rejected);
+        // Suppress rules run before all report rules: referring to them is always resolved.
+        let resolved = suppress.iter().map(|c| c.rule.id.clone()).collect();
+        let report = order_by_dependencies(report, resolved, &mut rejected);
         rejected.sort_by(|a, b| a.id.cmp(&b.id));
         (Self { suppress, report }, rejected)
     }
@@ -133,6 +136,7 @@ impl Engine {
                     .suppressed
                     .extend(evidence.iter().map(|(fact_ref, _)| fact_ref.clone()));
                 findings.push(finding(compiled, &evidence));
+                state.produced.insert(compiled.rule.id.clone(), evidence);
             }
         }
         for compiled in &self.report {
@@ -243,9 +247,14 @@ fn dependencies(cond: &Cond, out: &mut Vec<String>) {
     }
 }
 
-/// Topological order over `finding` references. Rules in a cycle, or depending
-/// on a rule that does not exist or was rejected, are rejected.
-fn order_by_dependencies(rules: Vec<Compiled>, rejected: &mut Vec<RejectedRule>) -> Vec<Compiled> {
+/// Topological order over `finding` references; `done` holds ids that are
+/// already evaluated (suppress rules). Rules in a cycle, or depending on a rule
+/// that does not exist or was rejected, are rejected.
+fn order_by_dependencies(
+    rules: Vec<Compiled>,
+    mut done: HashSet<String>,
+    rejected: &mut Vec<RejectedRule>,
+) -> Vec<Compiled> {
     let mut pending: Vec<(Compiled, Vec<String>)> = rules
         .into_iter()
         .map(|c| {
@@ -255,7 +264,6 @@ fn order_by_dependencies(rules: Vec<Compiled>, rejected: &mut Vec<RejectedRule>)
         })
         .collect();
     let mut ordered: Vec<Compiled> = Vec::new();
-    let mut done: HashSet<String> = HashSet::new();
     loop {
         let before = pending.len();
         let (ready, waiting): (Vec<_>, Vec<_>) = pending

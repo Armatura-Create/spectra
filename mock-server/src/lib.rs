@@ -119,6 +119,15 @@ impl Running {
             .and_then(|s| s.report.as_ref().map(|r| r.report_id.clone()))
     }
 
+    /// The stored report exactly as received (signature verified), if any.
+    pub fn report(&self, code: &str) -> Option<serde_json::Value> {
+        self.state
+            .lock()
+            .sessions
+            .get(code)
+            .and_then(|s| s.report.as_ref().map(|r| r.report.clone()))
+    }
+
     /// How the session was ended, if it was.
     pub fn ended(&self, code: &str) -> Option<String> {
         self.state

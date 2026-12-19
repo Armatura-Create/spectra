@@ -22,6 +22,7 @@ use url::Url;
 use crate::api::{ApiClient, decode};
 use crate::error::CoreError;
 use crate::retry::{jittered, retry};
+use crate::scan::{SCAN_BUDGET, ScanRequest};
 use crate::{report, sse};
 
 /// Budget for interactive steps before consent (discovery, session info).
@@ -168,6 +169,22 @@ impl ActiveSession {
 
     pub fn clock_offset_secs(&self) -> i64 {
         self.client.clock_offset_secs()
+    }
+
+    /// What [`crate::scan::scan`] needs from this session: the window counts
+    /// back from the backend's clock, and the backend ruleset comes with the
+    /// reference the player consented to (verified at claim).
+    pub fn scan_request(&self, client: ClientInfo) -> ScanRequest {
+        ScanRequest {
+            session_id: self.claim.session_id.clone(),
+            client,
+            window_days: self.resolved.info.inventory_window_days,
+            now_unix: self.client.server_now(),
+            clock_skew_ms: self.clock_offset_secs().saturating_mul(1000),
+            challenge_issued: self.claim.challenge.is_some(),
+            backend_ruleset: self.ruleset.clone().zip(self.resolved.info.ruleset.clone()),
+            budget: SCAN_BUDGET,
+        }
     }
 
     pub fn is_past_deadline(&self) -> bool {

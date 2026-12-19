@@ -466,6 +466,7 @@ async fn put_report(
             session.report = Some(StoredReport {
                 report_id: report.report_id,
                 sha256,
+                report: envelope.report,
             });
             Ok(StatusCode::CREATED)
         },

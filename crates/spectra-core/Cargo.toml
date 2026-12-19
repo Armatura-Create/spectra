@@ -1,6 +1,6 @@
 [package]
 name = "spectra-core"
-description = "SPECTRA client core: session lifecycle, signed API client, retries, control channel, scan orchestration, report upload."
+description = "SPECTRA client core: session lifecycle, signed API client, retries, control channel, scan orchestration with collectors, probes and rules, report upload."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,13 +20,16 @@ reqwest.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+spectra-collect.workspace = true
 spectra-protocol.workspace = true
+spectra-rules.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+jsonschema.workspace = true
 mock-server = { path = "../../mock-server" }
 tokio = { workspace = true, features = ["test-util"] }
 
