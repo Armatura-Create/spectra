@@ -1,17 +1,20 @@
-//! Authenticode (embedded and catalog) and PE version info (DESIGN §9.4).
+//! Authenticode (embedded and catalog), MSIX/AppX package signatures, and PE
+//! version info (DESIGN §9.4, D39).
 //!
 //! Revocation is not checked (`WTD_REVOKE_NONE`, cache-only URL retrieval): it
 //! needs the network and can take seconds per file. Catalog checking matters:
 //! many Windows binaries are signed only through system catalogs and would look
-//! "unsigned" without it.
+//! "unsigned" without it. The same holds for Store/MSIX apps (Windows 11 widgets),
+//! whose files are covered by the package signature only.
 
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
 use spectra_protocol::report::{SignatureInfo, SignatureKind, SignatureStatus, VersionInfo};
 use windows::Win32::Foundation::{
-    CERT_E_EXPIRED, CERT_E_UNTRUSTEDROOT, HANDLE, HWND, TRUST_E_BAD_DIGEST, TRUST_E_NOSIGNATURE,
-    TRUST_E_PROVIDER_UNKNOWN, TRUST_E_SUBJECT_FORM_UNKNOWN, TRUST_E_SUBJECT_NOT_TRUSTED,
+    CERT_E_CHAINING, CERT_E_EXPIRED, CERT_E_UNTRUSTEDROOT, HANDLE, HWND, TRUST_E_BAD_DIGEST,
+    TRUST_E_NOSIGNATURE, TRUST_E_PROVIDER_UNKNOWN, TRUST_E_SUBJECT_FORM_UNKNOWN,
+    TRUST_E_SUBJECT_NOT_TRUSTED,
 };
 use windows::Win32::Security::Cryptography::Catalog::{
     CATALOG_INFO, CryptCATAdminAcquireContext2, CryptCATAdminCalcHashFromFileHandle2,
@@ -20,7 +23,8 @@ use windows::Win32::Security::Cryptography::Catalog::{
 };
 use windows::Win32::Security::Cryptography::{
     BCRYPT_SHA1_ALGORITHM, BCRYPT_SHA256_ALGORITHM, CERT_CONTEXT, CERT_NAME_ISSUER_FLAG,
-    CERT_NAME_SIMPLE_DISPLAY_TYPE, CertGetNameStringW,
+    CERT_NAME_SIMPLE_DISPLAY_TYPE, CMSG_CONTENT_PARAM, CertGetNameStringW, CryptMsgClose,
+    CryptMsgGetParam, CryptMsgOpenToDecode, CryptMsgUpdate, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
 };
 use windows::Win32::Security::WinTrust::{
     WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_CATALOG_INFO, WINTRUST_DATA, WINTRUST_DATA_0,
@@ -34,6 +38,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::core::{GUID, PCWSTR};
 
 use super::{from_wide, wide};
+use crate::appx::{self, PackageCheck};
 
 const MAX_NAME_CHARS: usize = 256;
 
@@ -58,12 +63,106 @@ pub fn verify(path: &Path) -> SignatureInfo {
         },
     );
     let (status, names) = win_verify(&mut data);
-    match classify(status) {
-        Some(SignatureStatus::Unsigned) => catalog(path, &path_w)
-            .unwrap_or_else(|| info(SignatureStatus::Unsigned, SignatureKind::None, None)),
+    let embedded = match classify(status) {
+        Some(SignatureStatus::Valid) => {
+            return info(SignatureStatus::Valid, SignatureKind::Embedded, names);
+        }
+        Some(SignatureStatus::Unsigned) => {
+            return catalog(path, &path_w)
+                .or_else(|| package(path))
+                .unwrap_or_else(|| info(SignatureStatus::Unsigned, SignatureKind::None, None));
+        }
         Some(status) => info(status, SignatureKind::Embedded, names),
         None => info(SignatureStatus::Error, SignatureKind::None, None),
+    };
+    // An embedded signature that does not verify does not hide a valid catalog
+    // signature, as for Windows itself. Seen on Windows 11: OS DLLs whose embedded
+    // chain cannot be built offline (CERT_E_CHAINING) but which a catalog covers.
+    match catalog(path, &path_w) {
+        Some(catalog) if catalog.status == SignatureStatus::Valid => catalog,
+        _ => embedded,
     }
+}
+
+/// A file of an installed MSIX/AppX package (D39, see `crate::appx`). `None` if
+/// the file is not part of a package, so it stays verified-unsigned.
+fn package(path: &Path) -> Option<SignatureInfo> {
+    let (root, name) = appx::package_root(path)?;
+    let signature_path = root.join(appx::SIGNATURE_FILE);
+    let signature_w = wide(&signature_path.to_string_lossy());
+    let mut file_info = WINTRUST_FILE_INFO {
+        cbStruct: size_u32::<WINTRUST_FILE_INFO>(),
+        pcwszFilePath: PCWSTR(signature_w.as_ptr()),
+        ..Default::default()
+    };
+    let mut data = trust_data(
+        WTD_CHOICE_FILE,
+        WINTRUST_DATA_0 {
+            pFile: &mut file_info,
+        },
+    );
+    let (status, names) = win_verify(&mut data);
+    match classify(status) {
+        Some(SignatureStatus::Valid) => {}
+        Some(SignatureStatus::Unsigned) | None => {
+            return Some(info(SignatureStatus::Error, SignatureKind::Package, None));
+        }
+        Some(status) => return Some(info(status, SignatureKind::Package, names)),
+    }
+    // The signature is valid: does it vouch for this block map, and the map for this file?
+    let signed_block_map = appx::read_bounded(&signature_path, appx::MAX_SIGNATURE_BYTES)
+        .and_then(|bytes| signed_content(bytes.strip_prefix(b"PKCX")?))
+        .and_then(|content| appx::appx_digest(&content, b"AXBM"));
+    let Some(signed_block_map) = signed_block_map else {
+        return Some(info(SignatureStatus::Error, SignatureKind::Package, None));
+    };
+    match appx::check_file(&root, &name, path, &signed_block_map) {
+        PackageCheck::Matches => Some(info(SignatureStatus::Valid, SignatureKind::Package, names)),
+        PackageCheck::Mismatch => Some(info(
+            SignatureStatus::Invalid,
+            SignatureKind::Package,
+            names,
+        )),
+        PackageCheck::NotInPackage => None,
+        PackageCheck::Unverifiable => {
+            Some(info(SignatureStatus::Error, SignatureKind::Package, None))
+        }
+    }
+}
+
+/// The signed content (inner `ContentInfo` bytes) of a DER PKCS#7 message.
+fn signed_content(pkcs7: &[u8]) -> Option<Vec<u8>> {
+    let encoding = X509_ASN_ENCODING.0 | PKCS_7_ASN_ENCODING.0;
+    // SAFETY: no pointers are passed; the returned message handle is closed below.
+    let message = unsafe { CryptMsgOpenToDecode(encoding, 0, 0, None, None, None) };
+    if message.is_null() {
+        return None;
+    }
+    let content = (|| {
+        // SAFETY: `message` is a live decode handle; `pkcs7` is a readable slice
+        // (bounded by MAX_SIGNATURE_BYTES, so its length fits in u32).
+        unsafe { CryptMsgUpdate(message, Some(pkcs7), true).ok()? };
+        let mut size = 0u32;
+        // SAFETY: size query with no buffer; `size` is a valid out pointer.
+        unsafe { CryptMsgGetParam(message, CMSG_CONTENT_PARAM, 0, None, &mut size).ok()? };
+        let mut buffer = vec![0u8; size as usize];
+        // SAFETY: `buffer` is writable for `size` bytes, which the call updates.
+        unsafe {
+            CryptMsgGetParam(
+                message,
+                CMSG_CONTENT_PARAM,
+                0,
+                Some(buffer.as_mut_ptr().cast()),
+                &mut size,
+            )
+            .ok()?
+        };
+        buffer.truncate(size as usize);
+        Some(buffer)
+    })();
+    // SAFETY: closes the handle opened above exactly once.
+    let _ = unsafe { CryptMsgClose(Some(message)) };
+    content
 }
 
 fn info(status: SignatureStatus, kind: SignatureKind, names: Option<SignerNames>) -> SignatureInfo {
@@ -112,6 +211,9 @@ fn classify(status: i32) -> Option<SignatureStatus> {
         h if h == TRUST_E_BAD_DIGEST || h == TRUST_E_SUBJECT_NOT_TRUSTED => {
             SignatureStatus::Invalid
         }
+        // Signed, but the chain needs certificates we may not download (no network
+        // besides the backend, AGENTS.md §4.11): not verified either way.
+        h if h == CERT_E_CHAINING => SignatureStatus::Error,
         _ => return None,
     })
 }

@@ -1,7 +1,7 @@
 //! File metadata for the report (`FileMeta`, DESIGN §11.4) and bounded reads.
 
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
@@ -100,6 +100,29 @@ pub fn read_limited(path: &Path, max: usize) -> io::Result<(String, bool)> {
     Ok((String::from_utf8_lossy(&bytes).into_owned(), truncated))
 }
 
+/// Reads the last `max` bytes (for files that are appended to) as lossy UTF-8,
+/// starting at a line boundary; `true` if the beginning of the file was skipped.
+pub fn read_tail(path: &Path, max: usize) -> io::Result<(String, bool)> {
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    let cut = len > max as u64;
+    if cut {
+        file.seek(SeekFrom::Start(len - max as u64))?;
+    }
+    let mut bytes = Vec::new();
+    file.take(max as u64).read_to_end(&mut bytes)?;
+    let start = if cut {
+        // The first line is partial: drop it.
+        bytes
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(bytes.len(), |i| i + 1)
+    } else {
+        0
+    };
+    Ok((String::from_utf8_lossy(&bytes[start..]).into_owned(), cut))
+}
+
 #[cfg(windows)]
 fn signature(path: &Path) -> SignatureInfo {
     crate::win::signature::verify(path)
@@ -192,5 +215,21 @@ pub(crate) mod tests {
             &EXECUTABLE_EXTENSIONS
         ));
         assert!(!has_extension(Path::new("a.txt"), &EXECUTABLE_EXTENSIONS));
+    }
+
+    #[test]
+    fn tail_reads_start_at_a_line_boundary() {
+        let dir = TempDir::new("tail");
+        let file = dir.write("log.cfg", b"first line\nsecond\nthird\n");
+        assert_eq!(
+            read_tail(&file, 100).unwrap(),
+            (
+                String::from_utf8_lossy(b"first line\nsecond\nthird\n").into_owned(),
+                false
+            )
+        );
+        // The last 10 bytes are "ond\nthird\n": the partial "ond" line is dropped.
+        assert_eq!(read_tail(&file, 10).unwrap(), ("third\n".into(), true));
+        assert_eq!(read_tail(&file, 3).unwrap(), (String::new(), true));
     }
 }

@@ -12,7 +12,7 @@
 use serde_json::Value;
 
 /// Collections rules may match on. Everything else in the report is not a fact.
-pub const COLLECTIONS: [&str; 23] = [
+pub const COLLECTIONS: [&str; 25] = [
     "environment.os",
     "environment.security",
     "environment.elevation",
@@ -33,6 +33,8 @@ pub const COLLECTIONS: [&str; 23] = [
     "inventory.cs2.files",
     "inventory.cs2.configs",
     "inventory.cs2.demos",
+    "inventory.cs2.trusted_launch",
+    "inventory.cs2.trusted_launch.modules",
     "inventory.devices",
     "inventory.defender",
     "inventory.probes",

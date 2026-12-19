@@ -9,6 +9,7 @@
 //! Every collector returns a [`Collected`] value with an honest status: missing
 //! access is `unavailable`, a partial result is `partial`, never silently "clean".
 
+pub mod appx;
 pub mod cs2;
 pub mod files;
 pub mod redact;

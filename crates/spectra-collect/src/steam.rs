@@ -71,7 +71,12 @@ pub fn parse_library_folders(text: &str, steam_root: &Path) -> Vec<PathBuf> {
         }
     }
     with_cs2.extend(others);
-    if !with_cs2.iter().any(|p| p == steam_root) {
+    // Windows paths are case-insensitive, and the registry's `SteamPath` is often
+    // lower-case (`c:/program files (x86)/steam`) while this file keeps the case.
+    if !with_cs2
+        .iter()
+        .any(|p| p.as_os_str().eq_ignore_ascii_case(steam_root.as_os_str()))
+    {
         with_cs2.push(steam_root.to_path_buf());
     }
     with_cs2
@@ -167,6 +172,15 @@ mod tests {
         assert_eq!(
             parse_library_folders("garbage {", root),
             [PathBuf::from("C:\\Steam")]
+        );
+        // Seen on Windows: the registry root is lower-case, the file is not.
+        assert_eq!(
+            parse_library_folders(text, Path::new("c:\\steam")),
+            [
+                PathBuf::from("D:\\SteamLibrary"),
+                PathBuf::from("C:\\Steam")
+            ],
+            "the root is not listed twice"
         );
     }
 

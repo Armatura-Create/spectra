@@ -3,12 +3,15 @@
 //! Files on disk only — the running `cs2.exe` is never opened beyond
 //! `PROCESS_QUERY_LIMITED_INFORMATION` (D12; see `win::process`).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use spectra_protocol::report::{ConfigFile, Cs2Inventory, DemoFile};
+use spectra_protocol::report::{
+    ConfigFile, Cs2Inventory, DemoFile, TrustedLaunch, TrustedLaunchModule,
+};
 
 use crate::Collected;
-use crate::files::{self, has_extension, read_limited};
+use crate::files::{self, has_extension, read_limited, read_tail};
 use crate::steam::{self, AppManifest, CS2_APP_ID};
 
 pub const MAX_GAME_FILES: usize = 2000;
@@ -17,6 +20,16 @@ pub const MAX_DEMOS: usize = 500;
 pub const MAX_CONFIG_BYTES: usize = 64 * 1024;
 pub const MAX_CONFIG_TOTAL: usize = 1024 * 1024;
 const MAX_VDF_BYTES: usize = 8 * 1024 * 1024;
+/// Config types whose content is sent (D24, D38): `.vcfg` holds binds and cvars.
+const CONFIG_EXTENSIONS: [&str; 2] = ["cfg", "vcfg"];
+/// CS2's module record: parsed into `trusted_launch`, never sent as text (D38).
+pub const TRUSTED_LAUNCH_FILE: &str = "trustedlaunch.cfg";
+/// The newest part of the record is read (CS2 appends): ~20× a 3-year history.
+pub const MAX_TRUSTED_LAUNCH_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_TRUSTED_MODULES: usize = 256;
+const MAX_MODULE_PATH_CHARS: usize = 1024;
+/// Launch times keep only the high 32 bits of a FILETIME: 2^32 × 100 ns ≈ 429.5 s.
+const HEADER_TIME_PRECISION_SECS: i64 = 430;
 
 /// Directories (relative to the install) whose executables are inventoried.
 /// Paths are built from components: joining "a/b" would put `/` into Windows
@@ -100,12 +113,13 @@ fn list(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
 
 /// Inventory of the installation. Per-account configs come only from the *active*
 /// Steam account's `userdata\<id>\730\local\cfg` (D36): other people on the same PC
-/// are not being checked.
+/// are not being checked. `window_since` (Unix seconds) bounds the module record (D14).
 pub fn inventory(
     steam_root: &Path,
     location: &Cs2Location,
     active_account: Option<u32>,
     launch_options: Option<String>,
+    window_since: i64,
 ) -> Collected<Cs2Inventory> {
     let mut missing = Vec::new();
 
@@ -123,13 +137,17 @@ pub fn inventory(
 
     let mut config_dirs = vec![join_all(&location.install, CONFIG_DIR)];
     let no_active_account = active_account.is_none();
-    config_dirs.extend(active_account.iter().map(|id| {
+    let user_config_dir = active_account.map(|id| {
         join_all(
             steam_root,
             &["userdata", &id.to_string(), CS2_APP_ID, "local", "cfg"],
         )
-    }));
+    });
+    config_dirs.extend(user_config_dir.clone());
     let (configs, configs_truncated) = read_configs(&config_dirs);
+    let (trusted_launch, modules_truncated, record_cut) = user_config_dir
+        .map(|dir| trusted_launch(&dir.join(TRUSTED_LAUNCH_FILE), window_since))
+        .unwrap_or((None, false, false));
 
     let mut demos: Vec<DemoFile> = DEMO_DIRS
         .iter()
@@ -158,6 +176,7 @@ pub fn inventory(
         files: game_files.iter().map(|p| files::file_meta(p)).collect(),
         configs,
         demos,
+        trusted_launch,
     });
     if no_active_account {
         // D36: without a logged-in account we do not guess whose configs to read.
@@ -165,24 +184,121 @@ pub fn inventory(
             .limitations
             .push("no_active_steam_account_user_configs_skipped".into());
     }
+    if record_cut {
+        collected
+            .limitations
+            .push("trusted_launch_oldest_entries_not_read".into());
+    }
     for dir in missing {
         // Stable code in `limitations`, the path in the error message.
         collected.note("missing_directory", dir);
     }
-    if files_truncated || configs_truncated || demos_truncated {
+    if files_truncated || configs_truncated || demos_truncated || modules_truncated {
         collected.mark_truncated();
     }
     collected
+}
+
+/// Third-party modules CS2 recorded within the window, with their files as they
+/// are now. Returns (record, modules truncated, oldest part of the file not read).
+fn trusted_launch(path: &Path, window_since: i64) -> (Option<TrustedLaunch>, bool, bool) {
+    let Ok((text, cut)) = read_tail(path, MAX_TRUSTED_LAUNCH_BYTES) else {
+        return (None, false, false);
+    };
+    let (launches, mut modules) = parse_trusted_launch(&text, window_since);
+    let truncated = modules.len() > MAX_TRUSTED_MODULES;
+    modules.truncate(MAX_TRUSTED_MODULES);
+    for module in &mut modules {
+        let on_disk = Path::new(&module.path);
+        if on_disk.is_file() {
+            module.file = Some(files::file_meta(on_disk));
+        }
+    }
+    (Some(TrustedLaunch { launches, modules }), truncated, cut)
+}
+
+/// Parses `trustedlaunch.cfg` (format observed on Windows, not documented by Valve):
+///
+/// ```text
+/// 3,3,<pid>,0x<high 32 bits of FILETIME>,0x<checksum>   one line per launch
+/// ~C:\path\to\module.dll                                 a module in that launch
+/// GXS:;TFL:…;DTR:…                                       per-module details (ignored)
+/// ```
+///
+/// Returns the number of launches at or after `since` (Unix seconds) and the
+/// unique modules they recorded, sorted by path; `file` is left empty.
+pub fn parse_trusted_launch(text: &str, since: i64) -> (u32, Vec<TrustedLaunchModule>) {
+    let mut launches = 0u32;
+    let mut in_window = false;
+    let mut launch_time = None;
+    // path (lower-case key) → (path as recorded, launches, last launch index, last time)
+    let mut seen: HashMap<String, (String, u32, u32, Option<i64>)> = HashMap::new();
+    for line in text.lines() {
+        if let Some(time) = launch_header_time(line) {
+            // The real launch time is in [time, time + precision).
+            in_window = time + HEADER_TIME_PRECISION_SECS > since;
+            launch_time = Some(time);
+            launches += u32::from(in_window);
+            continue;
+        }
+        let Some(path) = line.strip_prefix('~') else {
+            continue;
+        };
+        let path = path.trim();
+        if !in_window || path.is_empty() {
+            continue;
+        }
+        let path: String = path.chars().take(MAX_MODULE_PATH_CHARS).collect();
+        let entry = seen
+            .entry(path.to_lowercase())
+            .or_insert_with(|| (path, 0, 0, None));
+        if entry.2 != launches {
+            entry.1 += 1;
+            entry.2 = launches;
+        }
+        entry.3 = entry.3.max(launch_time);
+    }
+    let mut modules: Vec<TrustedLaunchModule> = seen
+        .into_values()
+        .map(|(path, count, _, time)| TrustedLaunchModule {
+            path,
+            launches: count,
+            last_seen: time.and_then(crate::rfc3339),
+            file: None,
+        })
+        .collect();
+    modules.sort_by(|a, b| a.path.cmp(&b.path));
+    (launches, modules)
+}
+
+/// `3,3,25188,0x1da3b5d,0x41086d3f` → Unix seconds of the launch.
+fn launch_header_time(line: &str) -> Option<i64> {
+    let fields: Vec<&str> = line.trim().split(',').collect();
+    let [version, _, pid, time, checksum] = fields.as_slice() else {
+        return None;
+    };
+    let decimal = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !decimal(version) || !decimal(pid) || !checksum.starts_with("0x") {
+        return None;
+    }
+    let high = u64::from_str_radix(time.strip_prefix("0x")?, 16).ok()?;
+    let filetime = u32::try_from(high).ok().map(|h| u64::from(h) << 32)?;
+    i64::try_from(filetime / 10_000_000)
+        .ok()
+        .map(|seconds| seconds - 11_644_473_600)
 }
 
 fn read_configs(dirs: &[PathBuf]) -> (Vec<ConfigFile>, bool) {
     let mut configs = Vec::new();
     let mut budget = MAX_CONFIG_TOTAL;
     let mut truncated = false;
-    for path in dirs
-        .iter()
-        .flat_map(|dir| list(dir, |p| has_extension(p, &["cfg"])))
-    {
+    let is_config = |p: &Path| {
+        has_extension(p, &CONFIG_EXTENSIONS)
+            && !p
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case(TRUSTED_LAUNCH_FILE))
+    };
+    for path in dirs.iter().flat_map(|dir| list(dir, is_config)) {
         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         let limit = MAX_CONFIG_BYTES.min(budget);
         let (content, cut) = match read_limited(&path, limit) {
@@ -244,7 +360,73 @@ mod tests {
             &vec![b'x'; MAX_CONFIG_BYTES + 10],
         );
         dir.write("Steam/userdata/22202/config/localconfig.vdf", br#""UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "apps" { "730" { "LaunchOptions" "-novid" } } } } } }"#);
+        // CS2 keeps binds and cvars in .vcfg (D38); `_lastclouded` copies are not configs.
+        dir.write(
+            "Steam/userdata/22202/730/local/cfg/cs2_user_keys_0_slot0.vcfg",
+            b"\"config\"\n{\n\t\"bindings\"\n\t{\n\t\t\"MWHEELDOWN\"\t\t\"+jump\"\n\t}\n}\n",
+        );
+        dir.write(
+            "Steam/userdata/22202/730/local/cfg/cs2_user_keys_0_slot0.vcfg_lastclouded",
+            b"copy",
+        );
+        let module = library.join("steamapps/common/CS2/game/bin/win64/dxgi.dll");
+        dir.write(
+            "Steam/userdata/22202/730/local/cfg/trustedlaunch.cfg",
+            format!(
+                "{}~{}\nGXS:;TFL:19000000\n~C:\\gone\\hook.dll\nGXS:;\n",
+                header(2_000_000_000),
+                module.display()
+            )
+            .as_bytes(),
+        );
         steam
+    }
+
+    /// A launch header line for Unix time `unix`, as CS2 writes it.
+    fn header(unix: i64) -> String {
+        let filetime = u64::try_from(unix + 11_644_473_600).unwrap() * 10_000_000;
+        format!("3,3,4848,{:#x},0xcb29a25f\n", filetime >> 32)
+    }
+
+    /// `header` keeps only the high 32 bits of the FILETIME: the time it encodes.
+    fn rounded(unix: i64) -> String {
+        let filetime = u64::try_from(unix + 11_644_473_600).unwrap() * 10_000_000;
+        let seconds = i64::try_from((filetime >> 32 << 32) / 10_000_000).unwrap();
+        crate::rfc3339(seconds - 11_644_473_600).unwrap()
+    }
+
+    #[test]
+    fn trusted_launch_record_is_windowed_and_deduplicated() {
+        let (old, recent, latest) = (1_700_000_000, 2_000_000_000, 2_000_003_600);
+        let text = [
+            "garbage before the first launch\n~C:\\orphan.dll\n".to_owned(),
+            header(old).replacen("3,3", "2,2", 1),
+            "~C:\\Old\\only-before-window.dll\nGXS:;\n~C:\\Tools\\Shared.dll\n".into(),
+            header(recent),
+            "~C:\\Tools\\Shared.dll\nGXS:;TFL:19000000\n~C:\\Overlay\\hook.dll\n".into(),
+            header(latest),
+            "~c:\\overlay\\HOOK.dll\n~c:\\overlay\\hook.dll\n~\n3,3,x,0x1,0x2\n".into(),
+        ]
+        .concat();
+        let (launches, modules) = parse_trusted_launch(&text, recent);
+        assert_eq!(launches, 2, "only launches inside the window");
+        let summary: Vec<_> = modules
+            .iter()
+            .map(|m| (m.path.as_str(), m.launches, m.last_seen.clone()))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("C:\\Overlay\\hook.dll", 2, Some(rounded(latest))),
+                ("C:\\Tools\\Shared.dll", 1, Some(rounded(recent))),
+            ],
+            "case-insensitive paths, counted once per launch, sorted"
+        );
+        assert!(modules.iter().all(|m| m.file.is_none()));
+
+        let (launches, modules) = parse_trusted_launch(&text, 0);
+        assert_eq!((launches, modules.len()), (3, 3));
+        assert_eq!(parse_trusted_launch("", 0), (0, Vec::new()));
     }
 
     #[test]
@@ -256,7 +438,7 @@ mod tests {
 
         let options = launch_options(&steam, 22202);
         assert_eq!(options.as_deref(), Some("-novid"));
-        let collected = inventory(&steam, &location, Some(22202), options);
+        let collected = inventory(&steam, &location, Some(22202), options, 1_900_000_000);
         let inv = &collected.value;
 
         let names: Vec<_> = inv
@@ -272,7 +454,32 @@ mod tests {
             .collect();
         assert_eq!(names, ["cs2.exe", "dxgi.dll"], "only executables, sorted");
         assert_eq!(inv.demos.len(), 1);
-        assert_eq!(inv.configs.len(), 2);
+        let config_names: Vec<_> = inv
+            .configs
+            .iter()
+            .map(|c| Path::new(&c.path).file_name().unwrap().to_string_lossy())
+            .collect();
+        assert_eq!(
+            config_names,
+            ["autoexec.cfg", "config.cfg", "cs2_user_keys_0_slot0.vcfg"],
+            "trustedlaunch.cfg is parsed, not sent as text (D38)"
+        );
+        let keys = inv.configs[2].content.as_deref().unwrap();
+        assert!(keys.contains("\"+jump\""), "{keys}");
+
+        let record = inv.trusted_launch.as_ref().unwrap();
+        assert_eq!(record.launches, 1);
+        assert_eq!(record.modules.len(), 2);
+        let module = |suffix: &str| {
+            record
+                .modules
+                .iter()
+                .find(|m| m.path.ends_with(suffix))
+                .unwrap()
+        };
+        assert!(module("hook.dll").file.is_none(), "deleted since");
+        let dxgi = module("dxgi.dll").file.as_ref().unwrap();
+        assert_eq!(dxgi.size, Some(2), "on-disk metadata");
         let big = inv
             .configs
             .iter()

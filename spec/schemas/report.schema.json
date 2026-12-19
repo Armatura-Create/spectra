@@ -321,6 +321,7 @@
           ]
         },
         "configs": {
+          "description": "`.cfg` and `.vcfg` files (D24, D38).",
           "type": "array",
           "items": {
             "$ref": "#/$defs/ConfigFile"
@@ -349,6 +350,17 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "trusted_launch": {
+          "description": "CS2's own record of third-party modules loaded into the game (D38);\n`null` without an active Steam account or without the record.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrustedLaunch"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },
@@ -1256,10 +1268,12 @@
       ]
     },
     "SignatureKind": {
+      "description": "Where the signature comes from. `package`: a file of an MSIX/AppX package,\ncovered by the package signature (`AppxSignature.p7x`) through the signed\nblock map (D39); `signer` is the package signer.",
       "type": "string",
       "enum": [
         "embedded",
         "catalog",
+        "package",
         "none"
       ]
     },
@@ -1380,6 +1394,67 @@
         "finished_at",
         "duration_ms",
         "clock_skew_ms"
+      ]
+    },
+    "TrustedLaunch": {
+      "description": "From `userdata\\<active account>\\730\\local\\cfg\\trustedlaunch.cfg`, which CS2\nappends to on every launch. Only launches within the N-day window (D14).",
+      "type": "object",
+      "properties": {
+        "launches": {
+          "description": "Launches recorded within the window.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "modules": {
+          "description": "Unique module paths from those launches, sorted by path.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TrustedLaunchModule"
+          }
+        }
+      },
+      "required": [
+        "launches",
+        "modules"
+      ]
+    },
+    "TrustedLaunchModule": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "The file as it is on disk now; `null` if it no longer exists.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileMeta"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_seen": {
+          "description": "Latest such launch. CS2 stores the time with ~7-minute precision,\nrounded down.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "launches": {
+          "description": "Launches within the window that recorded this module.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "path": {
+          "description": "As recorded by CS2.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "launches"
       ]
     },
     "UsnEntry": {

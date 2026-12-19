@@ -214,6 +214,12 @@
           "size": 42,
           "content": "bind \"mwheeldown\" \"+jump\"\nfps_max 0\n",
           "truncated": false
+        },
+        {
+          "path": "C:\\Program Files (x86)\\Steam\\userdata\\22202\\730\\local\\cfg\\cs2_user_keys_0_slot0.vcfg",
+          "size": 98,
+          "content": "\"config\"\n{\n\t\"bindings\"\n\t{\n\t\t\"MWHEELDOWN\"\t\t\"+jump\"\n\t\t\"F\"\t\t\"+lookatweapon\"\n\t}\n}\n",
+          "truncated": false
         }
       ],
       "demos": [
@@ -222,7 +228,44 @@
           "size": 73400320,
           "modified": "2026-12-17T22:00:00Z"
         }
-      ]
+      ],
+      "trusted_launch": {
+        "launches": 6,
+        "modules": [
+          {
+            "path": "C:\\ProgramData\\obs-studio-hook\\graphics-hook64.dll",
+            "launches": 6,
+            "last_seen": "2026-12-17T21:52:17Z",
+            "file": {
+              "path": "C:\\ProgramData\\obs-studio-hook\\graphics-hook64.dll",
+              "size": 1218944,
+              "created": "2026-10-02T09:12:40Z",
+              "modified": "2026-10-02T09:12:40Z",
+              "sha256": "3f3c3e8b6a1d5c0f9e2b7a4d8c6e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e",
+              "sha256_skipped": null,
+              "signature": {
+                "status": "valid",
+                "kind": "embedded",
+                "signer": "OBS Project, LLC",
+                "issuer": "DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1",
+                "signed_at": null
+              },
+              "version_info": {
+                "company": "OBS Project",
+                "product": "OBS Studio",
+                "original_filename": "graphics-hook64.dll",
+                "file_version": "32.0.2"
+              }
+            }
+          },
+          {
+            "path": "C:\\Users\\Player\\Downloads\\tool\\helper.dll",
+            "launches": 1,
+            "last_seen": "2026-12-11T19:30:05Z",
+            "file": null
+          }
+        ]
+      }
     },
     "devices": [
       {

@@ -267,11 +267,15 @@ pub enum SignatureStatus {
     Error,
 }
 
+/// Where the signature comes from. `package`: a file of an MSIX/AppX package,
+/// covered by the package signature (`AppxSignature.p7x`) through the signed
+/// block map (D39); `signer` is the package signer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SignatureKind {
     Embedded,
     Catalog,
+    Package,
     None,
 }
 
@@ -389,8 +393,36 @@ pub struct Cs2Inventory {
     pub launch_options: Option<String>,
     /// Executables in the game's binary directories.
     pub files: Vec<FileMeta>,
+    /// `.cfg` and `.vcfg` files (D24, D38).
     pub configs: Vec<ConfigFile>,
     pub demos: Vec<DemoFile>,
+    /// CS2's own record of third-party modules loaded into the game (D38);
+    /// `null` without an active Steam account or without the record.
+    pub trusted_launch: Option<TrustedLaunch>,
+}
+
+/// From `userdata\<active account>\730\local\cfg\trustedlaunch.cfg`, which CS2
+/// appends to on every launch. Only launches within the N-day window (D14).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TrustedLaunch {
+    /// Launches recorded within the window.
+    pub launches: u32,
+    /// Unique module paths from those launches, sorted by path.
+    pub modules: Vec<TrustedLaunchModule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TrustedLaunchModule {
+    /// As recorded by CS2.
+    pub path: String,
+    /// Launches within the window that recorded this module.
+    pub launches: u32,
+    /// Latest such launch. CS2 stores the time with ~7-minute precision,
+    /// rounded down.
+    #[schemars(extend("format" = "date-time"))]
+    pub last_seen: Option<Timestamp>,
+    /// The file as it is on disk now; `null` if it no longer exists.
+    pub file: Option<FileMeta>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
