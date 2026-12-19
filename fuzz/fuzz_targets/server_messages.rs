@@ -41,10 +41,15 @@ fuzz_target!(|data: &[u8]| {
             let Ok(info) = serde_json::from_slice::<SessionInfo>(json) else {
                 return;
             };
+            // The consent shows the parsed host of `media_origin`, and the claim
+            // check compares the parsed origin: both read it the same way (the
+            // URL parser also accepts forms such as `https:/host`).
             if info.validate().is_ok()
                 && let Some(origin) = &info.media_origin
             {
-                assert!(origin.starts_with("https://"));
+                let url = Url::parse(origin).expect("a validated origin parses");
+                assert_eq!(url.scheme(), "https");
+                assert!(url.host_str().is_some());
             }
         }
         2 => {
