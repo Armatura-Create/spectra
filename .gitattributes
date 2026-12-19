@@ -1,0 +1,7 @@
+# Schemas, examples and test vectors are compared byte for byte, so every
+# checkout must use LF, including Windows with core.autocrlf=true.
+* text=auto eol=lf
+*.pf binary
+*.hve binary
+*.png binary
+*.ico binary

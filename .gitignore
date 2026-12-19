@@ -5,3 +5,6 @@ ui/dist/
 .DS_Store
 /mock-server-data/
 *.log
+# Collector dumps and scan reports hold data from real machines: never commit
+/dump*.json
+/reports/

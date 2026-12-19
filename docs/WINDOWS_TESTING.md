@@ -21,8 +21,10 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 ```powershell
 cargo test -p spectra-collect          # включая tests/windows.rs
-cargo run -p spectra-collect --example dump > dump.json
+cmd /c "cargo run -q -p spectra-collect --example dump > dump.json"
 ```
+
+`cmd /c` нужен потому, что `>` в Windows PowerShell 5.1 пишет UTF-16 и может испортить кириллицу. В `dump.json` данные с реальной машины: файл в `.gitignore`, не коммитить, репозиторий публичный.
 
 | # | Что проверить в `dump.json` | Ожидание |
 |---|---|---|
@@ -36,10 +38,10 @@ cargo run -p spectra-collect --example dump > dump.json
 | 7 | `steam.value.known_accounts` | Нет имён аккаунтов и ников — только SteamID64 и время. |
 | 8 | `cs2.value.install_path`, `build_id` | Совпадают с библиотекой Steam и `appmanifest_730.acf`. |
 | 9 | `cs2.value.files` | `cs2.exe` и DLL из `game\bin\win64`; у файлов Valve `signature.status = valid`, `kind = embedded`, `signer` ≈ «Valve». |
-| 10 | `cs2.value.configs` | `.cfg` из `game\csgo\cfg` и `userdata\<id активного аккаунта>\730\local\cfg` (D36); содержимое ≤ 64 КБ; значения `*password*` заменены на `"[redacted]"` (D35). |
+| 10 | `cs2.value.configs` | `.cfg` из `game\csgo\cfg` и `userdata\<id активного аккаунта>\730\local\cfg` (D36); содержимое ≤ 64 КБ; строки с `password` и `setsteamaccount` заменены целиком на `// [redacted by SPECTRA: …]`, в launch options и командной строке вместо значения стоит `[redacted]` (D35). |
 | 11 | `processes.value` | Есть `cs2.exe` (если запущена) с `command_line`; у подписанных процессов `command_line = null` (D28). |
 | 12 | Системные бинарники (`C:\Windows\System32\notepad.exe` и т.п. в `processes`) | `signature.status = valid`, `kind = catalog` — **проверка каталожных подписей**. Если `unsigned` — баг в `win/signature.rs`. |
-| 13 | `processes.check.limitations` | Есть `N_processes_not_openable_with_limited_access` (защищённые процессы) — это нормально. |
+| 13 | `processes.check.limitations` | Может быть `some_processes_not_openable_with_limited_access` (защищённые процессы) — это нормально. |
 | 14 | `elapsed_ms` | Порядок секунд; если > 60 с — хэширование образов слишком медленное, сообщить. |
 
 ### Эталон чистой установки CS2 (обязательно для P6)
