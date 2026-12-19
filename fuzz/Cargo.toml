@@ -1,0 +1,139 @@
+[package]
+name = "spectra-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "GPL-3.0-only"
+description = "cargo-fuzz targets for every parser of untrusted data (P9)"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Standalone workspace: cargo-fuzz needs nightly and libFuzzer, the main workspace
+# builds on stable. Run: `cargo +nightly fuzz run <target>` (see README.md here).
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+url = "2"
+spectra-collect = { path = "../crates/spectra-collect" }
+spectra-core = { path = "../crates/spectra-core" }
+spectra-protocol = { path = "../crates/spectra-protocol" }
+spectra-rules = { path = "../crates/spectra-rules" }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "session_source"
+path = "fuzz_targets/session_source.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "domain"
+path = "fuzz_targets/domain.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ruleset"
+path = "fuzz_targets/ruleset.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "glob"
+path = "fuzz_targets/glob.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jcs"
+path = "fuzz_targets/jcs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_messages"
+path = "fuzz_targets/server_messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sse"
+path = "fuzz_targets/sse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "media"
+path = "fuzz_targets/media.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "prefetch"
+path = "fuzz_targets/prefetch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "usn"
+path = "fuzz_targets/usn.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "eventlog"
+path = "fuzz_targets/eventlog.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pca"
+path = "fuzz_targets/pca.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "steam_vdf"
+path = "fuzz_targets/steam_vdf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cs2_text"
+path = "fuzz_targets/cs2_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "appx"
+path = "fuzz_targets/appx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "probe_path"
+path = "fuzz_targets/probe_path.rs"
+test = false
+doc = false
+bench = false

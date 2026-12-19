@@ -131,8 +131,16 @@ pub fn unix_to_filetime(unix: i64) -> u64 {
 }
 
 /// Proleptic Gregorian date and time (UTC) → Unix seconds; `None` if invalid.
+/// Years outside the FILETIME and RFC 3339 range (1601–9999) are invalid: the
+/// text comes from files a cheater can rewrite, and the arithmetic must not overflow.
 pub fn civil_to_unix(year: i64, month: u32, day: u32, h: u32, m: u32, s: u32) -> Option<i64> {
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || h > 23 || m > 59 || s > 60 {
+    if !(1601..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || h > 23
+        || m > 59
+        || s > 60
+    {
         return None;
     }
     // Howard Hinnant's days_from_civil.
@@ -180,6 +188,9 @@ mod tests {
         assert_eq!(civil_to_unix(2026, 12, 19, 10, 43, 5), Some(1_797_676_985));
         assert_eq!(civil_to_unix(2024, 2, 29, 0, 0, 0), Some(1_709_164_800));
         assert_eq!(civil_to_unix(2026, 13, 1, 0, 0, 0), None);
+        // Found by fuzzing (`pca`): a huge year overflowed the arithmetic.
+        assert_eq!(civil_to_unix(99_999_999_999_999, 1, 1, 0, 0, 0), None);
+        assert_eq!(civil_to_unix(i64::MIN, 1, 1, 0, 0, 0), None);
         let unix = 1_797_676_985;
         assert_eq!(filetime_to_unix(unix_to_filetime(unix)), Some(unix));
         assert_eq!(filetime_to_unix(0), None);

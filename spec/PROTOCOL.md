@@ -1,6 +1,8 @@
 # SPECTRA protocol 1.0
 
 > License: Apache-2.0. Audience: developers of community backends.
+> Status: stable, spoken by client 0.1.0. Changes follow semver: a MINOR only adds (§4), a MAJOR gets a new `/vN` prefix.
+> Practical advice on top of this contract: [`docs/BACKEND_GUIDE.md`](../docs/BACKEND_GUIDE.md).
 > Key words MUST, SHOULD, MAY are used as in RFC 2119.
 
 SPECTRA is an open-source Windows client that runs a player check requested by a
@@ -54,7 +56,7 @@ Backend requirements:
 
 - You MUST serve the official release binary **yourself**, with
   `Content-Disposition: attachment; filename="SPECTRA_<host>_<CODE>.exe"`. A redirect to GitHub cannot set the file name.
-- You SHOULD show the binary's SHA-256 and a link to the matching official release on the download page, so the player can verify that they got the unmodified build.
+- You SHOULD show the binary's SHA-256 and a link to the matching official release on the download page, so the player can verify that they got the unmodified build. Every release lists the SHA-256 and carries a build provenance attestation (`gh attestation verify <file> --repo Armatura-Create/spectra`). Never modify the file: its hash would no longer match a release.
 - Fallback for renamed files: any `https://` URL with a `spectra_session=<CODE>` query parameter, which the player pastes or the client finds in the clipboard. Host and port come from the URL. Plain `http` is never accepted.
 
 ## 4. Discovery and versioning
@@ -132,7 +134,7 @@ payload = METHOD "\n" PATH_AND_QUERY "\n" TIMESTAMP "\n" NONCE "\n" hex(SHA-256(
 
 - **Strict parsing.** The client rejects the whole ruleset if it has any unknown field or operator. Rules are never applied partially.
 - **Pinned hash.** `session-info.ruleset.sha256 = hex(SHA-256(JCS(ruleset JSON exactly as you send it in the claim response)))`. Defaults count: omitting `"effect":"report"` and sending it explicitly are different documents with different hashes.
-- **Probes** check exact paths only. There are no wildcards and no directory listing, `..` is not allowed, and there are at most 5000 probes with a 120 s budget. File paths are `X:\…` or start with `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, `%PROGRAMDATA%`, `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%`, `%STEAM%` or `%CS2%`, all expanded for the **player's** profile. Registry paths start with `HKLM\`, `HKCU\` (the player's hive) or `HKU\`. Results land in `report.inventory.probes`, and the player sees every probe in "what was sent".
+- **Probes** check exact paths only. There are no wildcards and no directory listing, `..` is not allowed, nor is a path component that ends with a dot or a space (Windows trims those, so `.. ` would mean `..`), and there are at most 5000 probes with a 120 s budget. File paths are `X:\…` or start with `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, `%PROGRAMDATA%`, `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%`, `%STEAM%` or `%CS2%`, all expanded for the **player's** profile. Registry paths start with `HKLM\`, `HKCU\` (the player's hive) or `HKU\`. Results land in `report.inventory.probes`, and the player sees every probe in "what was sent".
 - **Probe results** (`inventory.probes`, one per probe, sorted by `probe_id`):
   - `exists` is filled whenever it could be determined, whether or not `exists` was in `collect`. `null` means "unknown": see `error`.
   - Files: `file` holds only what was asked for. `metadata` gives size, times and PE version info; `sha256` gives the hash (or `sha256_skipped`); `signature` gives the Authenticode result (otherwise `signature.status` is `not_checked`). A folder may be probed for existence and metadata; asking it for `sha256` or `signature` gives `error: "directory"`.
@@ -168,7 +170,7 @@ payload = METHOD "\n" PATH_AND_QUERY "\n" TIMESTAMP "\n" NONCE "\n" hex(SHA-256(
 | `session_ended` | End of session; the client cleans up and exits |
 | `ping` | Keep-alive, at least every 30 s |
 
-The client ignores unknown event names and reconnects with `Last-Event-ID`. Every (re)connection is a new signed GET with a fresh timestamp and nonce, so a stock browser `EventSource` with automatic reconnects is not a valid client. On reconnect, replay the events with `id` greater than `Last-Event-ID`.
+The client ignores unknown event names and reconnects with `Last-Event-ID`. It drops the stream and reconnects if a line is longer than 64 KiB or one event's `data` is larger than 256 KiB. Every (re)connection is a new signed GET with a fresh timestamp and nonce, so a stock browser `EventSource` with automatic reconnects is not a valid client. On reconnect, replay the events with `id` greater than `Last-Event-ID`.
 
 ## 10. Live media (capability `live_media`)
 

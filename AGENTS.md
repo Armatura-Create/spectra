@@ -9,7 +9,7 @@
 
 Источники истины, в порядке приоритета:
 
-1. `docs/DESIGN.md`, **раздел 0 «Журнал решений» (D1–D44)** — утверждённые решения.
+1. `docs/DESIGN.md`, **раздел 0 «Журнал решений» (D1–D45)** — утверждённые решения.
 2. `docs/DESIGN.md`, остальные разделы — архитектура и контракт.
 3. `docs/PHASES.md` — порядок работ, критерии приёмки каждой фазы.
 4. `spec/` — нормативный контракт для бэкендов.
@@ -95,12 +95,14 @@ cargo xwin clippy -p spectra-collect --all-targets --target x86_64-pc-windows-ms
 
 **На Windows** вместо двух команд `cargo xwin` запускается обычный `cargo clippy` и `cargo test`: они нативно собирают и `win/`, и `tests/windows.rs`. CMake и NASM не нужны. Если в системе задана переменная `CC` (на машине владельца она указывает на `cl.exe`), перед cargo выполни `Remove-Item Env:CC`. Иначе крейт `cc` не подставит пути Windows SDK, и aws-lc-sys упадёт с `C1034`. Если rustup только что поставлен, а терминал старый, добавь в PATH `$env:USERPROFILE\.cargo\bin`.
 
+**CI (D45)** повторяет эти проверки на Linux и Windows (`.github/workflows/ci.yml`), добавляет `cargo fmt --manifest-path fuzz/Cargo.toml --check` и минуту фаззинга на каждую цель. Зелёный CI не отменяет локальный прогон: пушить в `main` только после него. Релиз — `release.yml` по тегу `vX.Y.Z`, тег ставится только с согласия владельца.
+
 Кросс-проверка под Windows на Mac идёт через `cargo-xwin` (C-код aws-lc-rs): `brew install llvm`, `cargo install --locked cargo-xwin`, PATH: `/opt/homebrew/opt/llvm/bin:$HOME/.cargo/bin`. MSVC CRT/SDK скачиваются в кэш при первом запуске (лицензию Microsoft владелец принял). Это проверка компиляции, не запуск.
 
 ### Текущее состояние (обновлять в конце каждой фазы)
 
 - **P1 — готово (ждёт ревью владельца).** `crates/spectra-protocol`: источник сессии, discovery, JCS, подписи, все сообщения, события SSE, правила/пробы, отчёт. `spec/`: `PROTOCOL.md`, `openapi.yaml`, `schemas/` (генерируются из типов: `SPECTRA_BLESS=1 cargo test -p spectra-protocol`), `examples/` и `test-vectors/` (проверяются тестами; векторы независимо сверены OpenSSL).
-- Известная дыра P1: `openapi.yaml` проверен только как YAML, не линтером OpenAPI. CI нет (D37), проверки запускаются вручную.
+- Известная дыра P1: `openapi.yaml` проверен только как YAML, не линтером OpenAPI. Проверки §7 повторяет CI (D45).
 - **P2 — готово (ждёт ревью владельца).** `mock-server/`: весь контракт на axum + TLS (rustls + aws-lc-rs, CA генерируется при старте), проверка подписей/nonce/окна времени, согласие при claim, идемпотентный отчёт, SSE с replay, чат, `/mock/*` для управления сессиями и событиями. 16 HTTP-тестов воспроизводят каждый код ошибки. Не эмулируется: медиа, автоматические `session_expiring`/`session_ended` по таймеру и потеря heartbeat — в тестах P3 их нужно присылать через `/mock`. На Windows mock-server ещё не собирался. Запуск: `cargo run -p mock-server -- --rules --chat` (CA пишется в `mock-server-data/mock-ca.pem`). Медиа (WHIP/WHEP) не эмулируются — в P8 нужен MediaMTX.
 - TLS: rustls + aws-lc-rs везде (D34), ring в дереве быть не должно (`cargo tree | grep ' ring v'` пусто).
 - **P3 — готово (ждёт ревью владельца).** `crates/spectra-core` (GPL-3.0): `ApiClient` (подписи, смещение по `server_time`, problem+json, dev-CA только с feature `dev-ca`), `retry` (backoff+jitter до дедлайна, ошибки TLS-сертификата не ретраятся), `session` (resolve → claim с проверкой согласия → `ActiveSession`: heartbeat, SSE с переподключением и `Last-Event-ID`, идемпотентная загрузка отчёта, чат, end), `sse` (парсер), `scan` (проверки на blocking-потоках с таймаутом и перехватом паник, бюджет времени), `report` (сборка, подпись, gzip). E2E против mock: 14 сценариев; `examples/headless.rs` — весь поток в консоли (`--i-am-testing`).

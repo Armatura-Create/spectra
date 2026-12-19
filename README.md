@@ -1,15 +1,105 @@
-# SPECTRA
+<h1 align="center">SPECTRA</h1>
 
-Open-source Windows client for CS2 anti-cheat investigations: a player, at an admin's request,
-runs a portable scanner that produces a signed, explainable report and shares the screen and
-voice with the admin. Backends are self-hosted by communities and implement a public contract.
+<p align="center">
+  <a href="https://github.com/Armatura-Create/spectra/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Armatura-Create/spectra/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Armatura-Create/spectra/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Armatura-Create/spectra?include_prereleases&sort=semver"></a>
+  <img alt="Platform: Windows 10/11 x64" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-0078D6">
+  <a href="spec/PROTOCOL.md"><img alt="Protocol 1.0" src="https://img.shields.io/badge/protocol-1.0-6f42c1"></a>
+  <a href="LICENSE"><img alt="Client: GPL-3.0" src="https://img.shields.io/badge/client-GPL--3.0-blue"></a>
+  <a href="spec/LICENSE"><img alt="Contract: Apache-2.0" src="https://img.shields.io/badge/contract-Apache--2.0-green"></a>
+</p>
 
-**Status:** in development, not usable yet. Protocol, mock backend and session core work; the Windows collectors compile but have not been run on Windows.
+<p align="center">
+  Open-source player checks for CS2 communities: a portable Windows scanner with a signed,
+  explainable report, and a live screen and voice session with the admin.
+</p>
 
-- Design: [`docs/DESIGN.md`](docs/DESIGN.md) — decisions D1–D37 in §0
-- Phases: [`docs/PHASES.md`](docs/PHASES.md)
-- Rules for contributors and AI agents: [`AGENTS.md`](AGENTS.md)
+---
+
+An admin of a CS2 community suspects a player and asks for a check. The player downloads
+SPECTRA from the community's site and runs it. After the player agrees, SPECTRA:
+
+- **scans the PC**: processes and their signatures, kernel drivers, programs launched in
+  the last days (Prefetch, BAM, PCA, the NTFS change journal, event logs), CS2 files,
+  configs and the modules the game itself recorded as loaded, USB devices, Defender
+  exclusions, plus exact-path checks the community asks for;
+- **uploads a signed report** with findings that explain themselves: what was found, how
+  serious it is, and what the admin should check next;
+- **shares one monitor and the microphone** with the admin, who talks and writes but never
+  controls the PC.
+
+There is no verdict. The admin decides, and the live session weighs more than the report.
+
+| Consent | Scan |
+|---|---|
+| ![The consent screen: the server address, what will happen and what is not collected](docs/images/consent.png) | ![The scan in progress, with the chat beside it](docs/images/scanning.png) |
+| **What was sent** | **Voice and screen** |
+| ![Everything the server received, down to each probe](docs/images/sent.png) | ![Choosing voice or chat and sharing a monitor](docs/images/live.png) |
+
+## For players
+
+- Download SPECTRA **only from your community's check page**. The file name carries the
+  server address and the session code (`SPECTRA_<server>_<code>.exe`), so there is nothing
+  to type. Before it does anything, SPECTRA shows that address in large letters.
+- Check that the file is genuine: the page should show its SHA-256, and it must match a
+  [release](https://github.com/Armatura-Create/spectra/releases) here
+  (`Get-FileHash .\SPECTRA_*.exe`). The file is not code-signed yet, so Windows warns about it.
+- SPECTRA asks for administrator rights: Windows keeps the launch history it reads behind
+  them.
+- It never installs anything, never runs in the background, never reads your files' contents
+  (except CS2 configs, with passwords masked) and never controls your mouse or keyboard.
+  After the window closes, nothing of it is left on the PC.
+- "What was sent" shows everything the server received, down to the last line. "End check"
+  stops everything at any moment.
+
+Requirements: Windows 10 22H2 or Windows 11, x64, with the WebView2 Runtime (built into
+Windows 11).
+
+## For communities and backend developers
+
+SPECTRA has no central server. Each community runs its own backend that implements a public
+contract:
+
+- [`spec/PROTOCOL.md`](spec/PROTOCOL.md): the protocol, with [`openapi.yaml`](spec/openapi.yaml),
+  JSON Schemas generated from the client's types, examples and test vectors;
+- [`docs/BACKEND_GUIDE.md`](docs/BACKEND_GUIDE.md): serving the executable, verifying
+  signatures, rules and probes, media, storing reports and privacy;
+- [`mock-server`](mock-server): the executable reference with a test admin page (screen,
+  voice, chat, a report a new admin can read):
+
+  ```bash
+  cargo run -p mock-server -- --rules --chat
+  ```
+
+- [`crates/spectra-rules`](crates/spectra-rules): the rule engine, so a backend can match
+  the same rules on its side and keep its signatures private.
+
+The contract (`spec/`, `spectra-protocol`, `spectra-rules`, `mock-server`) is Apache-2.0,
+so open and closed backends alike can reuse it.
+
+## Building
+
+Rust stable (1.92 or newer) with the MSVC toolchain, Node.js LTS, and on Windows the Visual
+Studio Build Tools with "Desktop development with C++".
+
+```powershell
+npm --prefix ui ci
+npm --prefix ui run build
+cargo build --release -p spectra-app
+cargo test --workspace --all-features
+```
+
+The window and the collectors run on Windows only; the rest of the workspace builds and is
+tested on Linux and macOS as well. Fuzz targets live in [`fuzz/`](fuzz).
+
+## Security
+
+SPECTRA runs elevated and talks to third-party servers, so it is built defensively: the
+client executes nothing it receives, the window has no network access, every parser of
+untrusted data is fuzzed. The threat model and how to report a vulnerability are in
+[`SECURITY.md`](SECURITY.md).
 
 ## License
 
-Client: GPL-3.0 ([`LICENSE`](LICENSE)). The contract — `spec/`, `crates/spectra-protocol`, `crates/spectra-rules` and `mock-server` — is Apache-2.0, so backends (open or closed) can reuse it.
+The client is [GPL-3.0](LICENSE). The contract — `spec/`, `crates/spectra-protocol`,
+`crates/spectra-rules` and `mock-server` — is [Apache-2.0](spec/LICENSE).

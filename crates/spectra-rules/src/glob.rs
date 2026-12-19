@@ -7,12 +7,13 @@ pub fn matches(pattern: &str, text: &str) -> bool {
     let (mut pi, mut ti) = (0usize, 0usize);
     let mut star: Option<(usize, usize)> = None; // (pattern index after `*`, text index)
     while ti < t.len() {
-        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
-            pi += 1;
-            ti += 1;
-        } else if pi < p.len() && p[pi] == '*' {
+        // `*` first: a `*` in the text must not consume the pattern's wildcard.
+        if pi < p.len() && p[pi] == '*' {
             star = Some((pi + 1, ti));
             pi += 1;
+        } else if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
         } else if let Some((after_star, matched)) = star {
             pi = after_star;
             ti = matched + 1;
@@ -40,6 +41,16 @@ mod tests {
         assert!(!matches("*.dll", "dxgi.dll.bak"));
         assert!(matches("*", ""));
         assert!(!matches("", "x"));
+    }
+
+    #[test]
+    fn wildcards_in_the_text_are_ordinary_characters() {
+        // Found by fuzzing: a `*` in a command line used to eat the pattern's `*`,
+        // so `*x` did not match `*yx` and a rule could be dodged.
+        assert!(matches("*x", "*yx"));
+        assert!(matches("a*a*", "a*a*b"));
+        assert!(matches("*cheat.exe*", "*  C:\\cheat.exe --hide"));
+        assert!(!matches("a*b", "a*c"));
     }
 
     #[test]

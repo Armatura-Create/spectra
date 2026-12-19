@@ -8,7 +8,7 @@ use std::time::Duration;
 use spectra_collect::win::shell;
 use spectra_core::{ApiClient, ClientConfig};
 use spectra_protocol::common::ClientInfo;
-use tauri::webview::{PermissionKind, PermissionResponse};
+use tauri::webview::{NewWindowResponse, PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::flow::Flow;
@@ -144,6 +144,9 @@ pub fn run() {
                 .center()
                 .data_directory(window_dir)
                 .additional_browser_args(&browser_args)
+                // Only the app's own pages, never a new window (P9 audit).
+                .on_navigation(crate::is_app_url)
+                .on_new_window(|_, _| NewWindowResponse::Deny)
                 // The player agreed to the microphone on the consent screen: no
                 // second prompt from WebView2. Nothing else is ever granted.
                 .on_permission_request(move |_, kind| match kind {

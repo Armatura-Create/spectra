@@ -30,6 +30,8 @@ pub struct Settings {
 #[derive(Debug, Clone, Copy)]
 struct Window {
     since: i64,
+    /// Read only by the Windows collectors (event logs, USN).
+    #[cfg_attr(not(windows), allow(dead_code))]
     days: u16,
 }
 

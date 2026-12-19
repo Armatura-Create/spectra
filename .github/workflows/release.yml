@@ -1,0 +1,146 @@
+# Release build (D45, NFR-09): the exe, its SHA-256 and a build provenance
+# attestation. A tag `vX.Y.Z` creates a draft pre-release that the owner
+# publishes by hand; a manual run only builds and uploads the artifact.
+# Authenticode (D18) is a stub, switched on by the repository variable
+# SPECTRA_SIGN=true plus the secrets SPECTRA_SIGN_PFX and SPECTRA_SIGN_PASSWORD.
+# No caches here: a release is built from scratch.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: "1.100.1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      exe: ${{ steps.version.outputs.exe }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version
+        id: version
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $tauri = (Get-Content crates/spectra-app/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($tauri -ne $version) { throw "tauri.conf.json has $tauri, Cargo.toml has $version" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "tag $env:GITHUB_REF_NAME does not match version $version"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "exe=spectra-$version-windows-x64.exe" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: UI
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build
+      - name: Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal
+          rustup default $env:RUST_TOOLCHAIN
+      - name: Build (release, without dev-ca)
+        run: cargo build --release --locked -p spectra-app --bin spectra
+      - name: No development code in the binary (NFR-08)
+        run: |
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("target/release/spectra.exe"))
+          foreach ($marker in 'SPECTRA_DEV_CA', 'mock-ca.pem', 'allow-loopback-in-peer-connection') {
+            if ($text.Contains($marker)) { throw "development code in the release build: $marker" }
+          }
+      - name: Collect
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/spectra.exe "dist/${{ steps.version.outputs.exe }}"
+      - name: Sign (Authenticode, D18)
+        if: vars.SPECTRA_SIGN == 'true'
+        env:
+          PFX: ${{ secrets.SPECTRA_SIGN_PFX }}
+          PFX_PASSWORD: ${{ secrets.SPECTRA_SIGN_PASSWORD }}
+        run: |
+          if (-not $env:PFX) { throw 'SPECTRA_SIGN is on but the secret SPECTRA_SIGN_PFX is empty' }
+          $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX))
+          try {
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+              Sort-Object FullName | Select-Object -Last 1
+            & $signtool.FullName sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com `
+              /f $pfx /p $env:PFX_PASSWORD "dist/${{ steps.version.outputs.exe }}"
+            if ($LASTEXITCODE -ne 0) { throw 'signtool sign failed' }
+            & $signtool.FullName verify /pa "dist/${{ steps.version.outputs.exe }}"
+            if ($LASTEXITCODE -ne 0) { throw 'signtool verify failed' }
+          } finally {
+            Remove-Item $pfx -Force
+          }
+      - name: SHA-256
+        run: |
+          $exe = "${{ steps.version.outputs.exe }}"
+          $hash = (Get-FileHash "dist/$exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("dist/SHA256SUMS.txt", "$hash  $exe`n")
+          "SHA-256 of ${exe}: $hash" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/${{ steps.version.outputs.exe }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spectra-${{ steps.version.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spectra-${{ needs.build.outputs.version }}
+          path: dist
+      - name: Check the hash
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS.txt
+      - name: Draft pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          EXE: ${{ needs.build.outputs.exe }}
+        run: |
+          hash="$(cut -d' ' -f1 dist/SHA256SUMS.txt)"
+          cat > notes.md <<EOF
+          SPECTRA $VERSION for Windows 10 22H2 and Windows 11 (x64). Needs the WebView2 Runtime.
+
+          **SHA-256 of \`$EXE\`:** \`$hash\`
+
+          The executable is not code-signed yet (Authenticode, see SECURITY.md), so Windows
+          SmartScreen warns about it. Check that the file you got is this build:
+
+          \`\`\`powershell
+          Get-FileHash .\\SPECTRA_*.exe -Algorithm SHA256
+          gh attestation verify .\\SPECTRA_*.exe --repo $GITHUB_REPOSITORY
+          \`\`\`
+
+          The hash does not depend on the file name: a backend serves this same file as
+          \`SPECTRA_<host>_<code>.exe\`.
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --draft --prerelease \
+            --title "SPECTRA $VERSION" --notes-file notes.md

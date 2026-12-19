@@ -61,10 +61,15 @@ pub fn join(
         .map(|(path, loaded, service)| {
             let file = Path::new(&path);
             let on_disk = exists(file);
+            // The last component of a Windows path, on any OS (`Path` splits on
+            // `\` only on Windows; the parsing must not depend on the build).
+            let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
             DriverEntry {
-                name: file
-                    .file_name()
-                    .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned()),
+                name: if name.is_empty() {
+                    path.clone()
+                } else {
+                    name.to_owned()
+                },
                 loaded,
                 service_name: service.map(|s| s.name.clone()),
                 start_type: service

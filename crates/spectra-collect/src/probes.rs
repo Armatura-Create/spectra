@@ -112,6 +112,8 @@ pub fn expand(path: &str, variables: &Variables) -> Result<PathBuf, &'static str
         match component {
             "" | "." => {}
             ".." => return Err(code::INVALID_PATH),
+            // Windows trims trailing dots and spaces, so `.. ` would mean `..`.
+            name if name.ends_with(['.', ' ']) => return Err(code::INVALID_PATH),
             name if name.chars().any(forbidden_char) => return Err(code::INVALID_PATH),
             name if is_device_name(name) => return Err(code::DEVICE_NAME),
             name => expanded.push(name),
@@ -385,6 +387,9 @@ mod tests {
             ("%CS2%\\game\\x.dll", code::VARIABLE_UNRESOLVED),
             ("%APPDATA%x.dll", code::INVALID_PATH),
             ("%APPDATA%\\a\\..\\b", code::INVALID_PATH),
+            ("%APPDATA%\\a\\.. ", code::INVALID_PATH),
+            ("%APPDATA%\\a\\...\\b", code::INVALID_PATH),
+            ("%APPDATA%\\x.exe.", code::INVALID_PATH),
             ("%APPDATA%\\a:stream", code::INVALID_PATH),
             ("%APPDATA%\\*.dll", code::INVALID_PATH),
             ("%APPDATA%\\a|b", code::INVALID_PATH),

@@ -1,0 +1,123 @@
+# Checks of AGENTS.md §7 on Linux and Windows (D45). The Windows runner is
+# elevated, so tests/windows*.rs exercise the collectors with admin rights.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: "1.100.1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: UI
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui test
+          npm --prefix ui run build
+      - name: Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal -c clippy,rustfmt
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: linux-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo fmt --all --check
+      - name: Format of the fuzz targets (a workspace of their own)
+        run: cargo fmt --manifest-path fuzz/Cargo.toml --check
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Clippy, shipping configuration (no dev-ca)
+        run: cargo clippy --workspace --locked -- -D warnings
+      - run: cargo test --workspace --all-features --locked
+      - name: No ring in the dependency tree (D34)
+        run: |
+          if cargo tree --workspace --all-features --target all -e normal,build,dev --prefix none --locked | grep -E '^ring v'; then
+            echo "ring is in the dependency tree" >&2
+            exit 1
+          fi
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: UI (embedded by spectra-app)
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build
+      - name: Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal -c clippy
+          rustup default $env:RUST_TOOLCHAIN
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: windows-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Clippy, shipping configuration (no dev-ca)
+        run: cargo clippy --workspace --locked -- -D warnings
+      - run: cargo test --workspace --all-features --locked
+
+  fuzz:
+    # Keeps every fuzz target building and runs each for a minute (the long
+    # campaign runs elsewhere, see fuzz/README.md).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Nightly Rust and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo +nightly install cargo-fuzz --locked --version 0.13.2
+      - name: Every target for 60 s
+        env:
+          FUZZ_WORK: ${{ runner.temp }}/fuzz
+        run: fuzz/run-all.sh 60
+      - name: Crashes
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: |
+            ${{ runner.temp }}/fuzz/artifacts
+            ${{ runner.temp }}/fuzz/*.log
