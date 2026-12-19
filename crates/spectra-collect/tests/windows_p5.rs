@@ -72,11 +72,21 @@ fn prefetch_files_parse_and_offsets_are_right() {
     // retry; anything more is a parser bug.
     assert!(collected.errors.len() <= 1, "{:?}", collected.errors);
     println!(
-        "prefetch: {} entries, errors {:?}",
+        "prefetch: {} entries, errors {:?}, limitations {:?}",
         collected.value.len(),
-        collected.errors
+        collected.errors,
+        collected.limitations
     );
-    assert!(!collected.value.is_empty());
+    if collected.value.is_empty() {
+        // Windows Server (the CI runner) has Prefetch off: then the check must
+        // say why, never look clean.
+        let reasons = [collected.limitations.clone(), prefetch::indicators()].concat();
+        assert!(
+            !reasons.is_empty(),
+            "no Prefetch entries and no reason given"
+        );
+        return;
+    }
     // Every file: decompressed by Windows, parsed, and consistent with its name
     // and its own modification time (the newest run is when Windows wrote it).
     let mut checked = 0;
@@ -145,12 +155,23 @@ fn bam_reads_the_players_hive() {
     }
     assert_eq!(collected.status, CheckStatus::Completed, "{collected:?}");
     assert!(!collected.value.is_empty());
+    // Paths on mounted volumes become DOS paths. A volume without a drive
+    // letter keeps its kernel name (seen on the CI runner: a build-time volume).
+    let roots = win::roots();
     for entry in &collected.value {
-        assert!(
-            entry.path.as_bytes().get(1) == Some(&b':'),
-            "{}",
-            entry.path
-        );
+        let dos = entry.path.as_bytes().get(1) == Some(&b':');
+        // `\Device\HarddiskVolume4` of `\Device\HarddiskVolume4\temp\x.exe`.
+        let device = entry.path.strip_prefix(r"\Device\").map(|rest| {
+            let end = r"\Device\".len() + rest.find('\\').unwrap_or(rest.len());
+            &entry.path[..end]
+        });
+        let unmounted = device.is_some_and(|device| {
+            !roots
+                .devices
+                .iter()
+                .any(|(known, _)| known.eq_ignore_ascii_case(device))
+        });
+        assert!(dos || unmounted, "{}", entry.path);
     }
 }
 
