@@ -96,6 +96,29 @@ jobs:
         run: cargo clippy --workspace --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked --no-fail-fast
 
+  licenses:
+    # Every third-party component in the exe has an accepted license and
+    # THIRD_PARTY_LICENSES.md is current (D46, SignPath conditions).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm --prefix ui ci
+      - name: Rust ${{ env.RUST_TOOLCHAIN }} and cargo-about
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+          cargo install --locked cargo-about --version 0.9.3 --features cli
+      - name: Third-party licenses
+        run: licenses/generate.sh --check
+
   fuzz:
     # Keeps every fuzz target building and runs each for a minute (the long
     # campaign runs elsewhere, see fuzz/README.md).
