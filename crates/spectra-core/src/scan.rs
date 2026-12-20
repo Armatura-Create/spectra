@@ -285,6 +285,9 @@ pub struct ScanRequest {
     pub now_unix: i64,
     pub clock_skew_ms: i64,
     pub challenge_issued: bool,
+    /// When the window first showed the challenge code (RFC 3339), if it did
+    /// before the report was built (report `identity_binding.challenge`).
+    pub challenge_displayed_at: Option<String>,
     /// The backend's rules and probes with the reference the player consented to.
     pub backend_ruleset: Option<(Ruleset, RulesetRef)>,
     pub budget: Duration,
@@ -306,6 +309,7 @@ pub async fn scan(
         now_unix,
         clock_skew_ms,
         challenge_issued,
+        challenge_displayed_at,
         backend_ruleset,
         budget,
     } = request;
@@ -347,7 +351,7 @@ pub async fn scan(
             steam: facts.steam,
             challenge: ChallengeState {
                 issued: challenge_issued,
-                displayed_at: None,
+                displayed_at: challenge_displayed_at,
             },
             limitations: identity_limitations,
         },

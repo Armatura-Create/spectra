@@ -233,11 +233,18 @@ async fn real_scan_with_backend_probes_and_rules() {
     let api = client(&server);
     let (code, session) = start_session(&server, &api, ALL).await;
     let mut progress = Vec::new();
-    let report = spectra_core::scan::scan(session.scan_request(client_info()), |p| {
+    let mut request = session.scan_request(client_info());
+    // The window sets this when it shows the code (spectra-app).
+    request.challenge_displayed_at = Some("2026-12-20T19:06:15Z".into());
+    let report = spectra_core::scan::scan(request, |p| {
         progress.push((p.stage, p.done, p.total));
     })
     .await
     .unwrap();
+    assert_eq!(
+        report.identity_binding.challenge.displayed_at.as_deref(),
+        Some("2026-12-20T19:06:15Z")
+    );
 
     let ids: Vec<_> = report.checks.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(

@@ -179,7 +179,8 @@ impl ActiveSession {
 
     /// What [`crate::scan::scan`] needs from this session: the window counts
     /// back from the backend's clock, and the backend ruleset comes with the
-    /// reference the player consented to (verified at claim).
+    /// reference the player consented to (verified at claim). The caller sets
+    /// `challenge_displayed_at`: only the window knows when it showed the code.
     pub fn scan_request(&self, client: ClientInfo) -> ScanRequest {
         ScanRequest {
             session_id: self.claim.session_id.clone(),
@@ -188,6 +189,7 @@ impl ActiveSession {
             now_unix: self.client.server_now(),
             clock_skew_ms: self.clock_offset_secs().saturating_mul(1000),
             challenge_issued: self.claim.challenge.is_some(),
+            challenge_displayed_at: None,
             backend_ruleset: self.ruleset.clone().zip(self.resolved.info.ruleset.clone()),
             budget: SCAN_BUDGET,
         }

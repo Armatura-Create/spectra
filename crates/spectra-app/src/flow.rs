@@ -69,6 +69,10 @@ struct Inner {
     ending: bool,
     /// `seq` of the last screen capture the WebView reported.
     capture_seq: u32,
+    /// When the code for the in-game chat was first put on screen: the session
+    /// screen shows `model.challenge` as soon as it is set (D20). Goes into the
+    /// report, so the backend can tell "shown, not typed" from "never shown".
+    challenge_shown_at: Option<String>,
 }
 
 impl Flow {
@@ -272,6 +276,9 @@ impl Flow {
                 .challenge
                 .as_ref()
                 .map(|c| clean(&c.code, MAX_CODE_CHARS));
+            if i.model.challenge.is_some() {
+                i.challenge_shown_at = Some(spectra_core::rfc3339_now());
+            }
             i.model.expires_in = Some(active.remaining().as_secs());
             i.session = Some(Arc::clone(&active));
             i.state = Some(state_tx);
@@ -309,7 +316,8 @@ impl Flow {
     }
 
     async fn run_scan(self: Arc<Self>, active: Arc<ActiveSession>) {
-        let request = active.scan_request(self.client.clone());
+        let mut request = active.scan_request(self.client.clone());
+        request.challenge_displayed_at = self.lock().challenge_shown_at.clone();
         let progress = Arc::clone(&self);
         let result = spectra_core::scan::scan(request, move |p| {
             // The upload is the last step: the scan itself ends at 95%.
@@ -422,6 +430,7 @@ impl Flow {
                 ControlEvent::RecordingStopped(_) => self.update(|i| i.model.recording = false),
                 ControlEvent::ChallengeIssued(challenge) => self.update(|i| {
                     i.model.challenge = Some(clean(&challenge.code, MAX_CODE_CHARS));
+                    i.challenge_shown_at.get_or_insert_with(|| now.clone());
                     i.model.identity = None;
                     i.model.push_chat(ChatLine {
                         kind: ChatKind::Challenge,
