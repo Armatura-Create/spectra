@@ -1,9 +1,19 @@
-# Release build (D45, NFR-09): the exe, its SHA-256 and a build provenance
+# Release build (D45, D46, NFR-09): the exe, its SHA-256 and a build provenance
 # attestation. A tag `vX.Y.Z` creates a draft pre-release that the owner
 # publishes by hand; a manual run only builds and uploads the artifact.
-# Authenticode (D18) is a stub, switched on by the repository variable
-# SPECTRA_SIGN=true plus the secrets SPECTRA_SIGN_PFX and SPECTRA_SIGN_PASSWORD.
-# No caches here: a release is built from scratch.
+#
+# Signing (D46) goes through SignPath Foundation and is switched on by the
+# repository variable SPECTRA_SIGN=true, with the variables SIGNPATH_ORGANIZATION_ID,
+# SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG and
+# SIGNPATH_ARTIFACT_CONFIGURATION_SLUG and the secret SIGNPATH_API_TOKEN. Each
+# signing request waits for a person to approve it in SignPath. Without
+# SPECTRA_SIGN the release is built unsigned and its notes say so; with it, a
+# failed or rejected signature stops the release.
+#
+# Order: build -> no development code -> metadata -> upload of the unsigned exe ->
+# signing -> signature check -> SHA-256 and attestation of the file that is
+# released -> draft. Every job runs on GitHub-hosted runners, as SignPath requires
+# for open-source projects. No caches here: a release is built from scratch.
 name: Release
 
 on:
@@ -22,20 +32,26 @@ env:
 jobs:
   build:
     runs-on: windows-2025
-    timeout-minutes: 60
+    # About 40 minutes to build, plus up to 3 hours for a person to approve the
+    # signing request in SignPath.
+    timeout-minutes: 240
     permissions:
       contents: read
+      actions: read
       id-token: write
       attestations: write
     outputs:
       version: ${{ steps.version.outputs.version }}
       exe: ${{ steps.version.outputs.exe }}
+      signed: ${{ steps.version.outputs.signed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Version
         id: version
+        env:
+          SPECTRA_SIGN: ${{ vars.SPECTRA_SIGN }}
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           $tauri = (Get-Content crates/spectra-app/tauri.conf.json -Raw | ConvertFrom-Json).version
@@ -45,6 +61,7 @@ jobs:
           }
           "version=$version" >> $env:GITHUB_OUTPUT
           "exe=spectra-$version-windows-x64.exe" >> $env:GITHUB_OUTPUT
+          "signed=$(if ($env:SPECTRA_SIGN -eq 'true') { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -64,36 +81,82 @@ jobs:
           foreach ($marker in 'SPECTRA_DEV_CA', 'mock-ca.pem', 'allow-loopback-in-peer-connection') {
             if ($text.Contains($marker)) { throw "development code in the release build: $marker" }
           }
-      - name: Collect
-        run: |
-          New-Item -ItemType Directory dist | Out-Null
-          Copy-Item target/release/spectra.exe "dist/${{ steps.version.outputs.exe }}"
-      - name: Sign (Authenticode, D18)
-        if: vars.SPECTRA_SIGN == 'true'
+      - name: Metadata of the executable (D46)
+        # SignPath signs only a file whose product name and version match its
+        # artifact configuration; the same values in every build.
         env:
-          PFX: ${{ secrets.SPECTRA_SIGN_PFX }}
-          PFX_PASSWORD: ${{ secrets.SPECTRA_SIGN_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if (-not $env:PFX) { throw 'SPECTRA_SIGN is on but the secret SPECTRA_SIGN_PFX is empty' }
-          $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX))
-          try {
-            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
-              Sort-Object FullName | Select-Object -Last 1
-            & $signtool.FullName sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com `
-              /f $pfx /p $env:PFX_PASSWORD "dist/${{ steps.version.outputs.exe }}"
-            if ($LASTEXITCODE -ne 0) { throw 'signtool sign failed' }
-            & $signtool.FullName verify /pa "dist/${{ steps.version.outputs.exe }}"
-            if ($LASTEXITCODE -ne 0) { throw 'signtool verify failed' }
-          } finally {
-            Remove-Item $pfx -Force
+          $info = (Get-Item target/release/spectra.exe).VersionInfo
+          $expected = [ordered]@{
+            ProductName     = 'SPECTRA'
+            ProductVersion  = $env:VERSION
+            FileVersion     = $env:VERSION
+            FileDescription = 'SPECTRA'
+            CompanyName     = 'SPECTRA contributors'
+            LegalCopyright  = 'Copyright (C) 2026 SPECTRA contributors. GPL-3.0-only.'
           }
+          foreach ($field in $expected.Keys) {
+            $actual = $info.$field
+            "${field}: $actual"
+            if ($actual -ne $expected[$field]) { throw "${field} is '$actual', expected '$($expected[$field])'" }
+          }
+      - name: Collect the unsigned executable
+        run: |
+          New-Item -ItemType Directory unsigned, dist | Out-Null
+          Copy-Item target/release/spectra.exe "unsigned/${{ steps.version.outputs.exe }}"
+      - name: Upload the unsigned executable
+        id: upload-unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spectra-${{ steps.version.outputs.version }}-unsigned
+          path: unsigned/${{ steps.version.outputs.exe }}
+          if-no-files-found: error
+      - name: Sign (SignPath Foundation, D46)
+        if: steps.version.outputs.signed == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+          wait-for-completion: true
+          # A person approves each request: the default 600 s is too short.
+          wait-for-completion-timeout-in-seconds: 10800
+          output-artifact-directory: signed
+      - name: Check the signature
+        if: steps.version.outputs.signed == 'true'
+        env:
+          EXE: ${{ steps.version.outputs.exe }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $path = "signed/$env:EXE"
+          if (-not (Test-Path $path)) { throw "the signed artifact has no $env:EXE" }
+          $sig = Get-AuthenticodeSignature $path
+          "Status: $($sig.Status)"
+          if ($sig.Status -ne 'Valid') { throw "Authenticode status is $($sig.Status): $($sig.StatusMessage)" }
+          $signer = $sig.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+          "Signer: $signer ($($sig.SignerCertificate.Subject))"
+          if ($signer -ne 'SignPath Foundation') { throw "the signer is '$signer', not SignPath Foundation" }
+          if (-not $sig.TimeStamperCertificate) { throw 'the signature has no timestamp' }
+          $info = (Get-Item $path).VersionInfo
+          if ($info.ProductName -ne 'SPECTRA' -or $info.ProductVersion -ne $env:VERSION) {
+            throw "the signed file is $($info.ProductName) $($info.ProductVersion)"
+          }
+          Copy-Item $path "dist/$env:EXE"
+      - name: Keep the unsigned executable
+        if: steps.version.outputs.signed != 'true'
+        run: Copy-Item "unsigned/${{ steps.version.outputs.exe }}" "dist/${{ steps.version.outputs.exe }}"
       - name: SHA-256
         run: |
           $exe = "${{ steps.version.outputs.exe }}"
           $hash = (Get-FileHash "dist/$exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText("dist/SHA256SUMS.txt", "$hash  $exe`n")
-          "SHA-256 of ${exe}: $hash" >> $env:GITHUB_STEP_SUMMARY
+          "SHA-256 of ${exe}: $hash (signed: ${{ steps.version.outputs.signed }})" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/${{ steps.version.outputs.exe }}
@@ -123,15 +186,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
           EXE: ${{ needs.build.outputs.exe }}
+          SIGNED: ${{ needs.build.outputs.signed }}
         run: |
           hash="$(cut -d' ' -f1 dist/SHA256SUMS.txt)"
+          policy="https://github.com/$GITHUB_REPOSITORY#code-signing-policy"
+          if [ "$SIGNED" = "true" ]; then
+            signing="The executable is code-signed (Authenticode); Windows shows **SignPath Foundation** as the signer. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See the [code signing policy]($policy). You can also check the hash and the build:"
+          else
+            signing="**The executable is not code-signed** (see the [code signing policy]($policy)), so Windows SmartScreen and browsers warn about it. Check that the file you got is this build:"
+          fi
           cat > notes.md <<EOF
           SPECTRA $VERSION for Windows 10 22H2 and Windows 11 (x64). Needs the WebView2 Runtime.
 
           **SHA-256 of \`$EXE\`:** \`$hash\`
 
-          The executable is not code-signed yet (Authenticode, see SECURITY.md), so Windows
-          SmartScreen warns about it. Check that the file you got is this build:
+          $signing
 
           \`\`\`powershell
           Get-FileHash .\\SPECTRA_*.exe -Algorithm SHA256
@@ -139,7 +208,8 @@ jobs:
           \`\`\`
 
           The hash does not depend on the file name: a backend serves this same file as
-          \`SPECTRA_<host>_<code>.exe\`.
+          \`SPECTRA_<host>_<code>.exe\`. What SPECTRA collects and where it sends it:
+          [privacy policy](https://github.com/$GITHUB_REPOSITORY/blob/main/PRIVACY.md).
           EOF
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" --draft --prerelease \

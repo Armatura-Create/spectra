@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for SPECTRA (D46).
+
+  SignPath keeps artifact configurations in its own web interface; this file is
+  the reference copy. Paste it into SignPath (project -> Artifact Configurations)
+  and change it here first, in a reviewed commit, whenever it changes there.
+
+  release.yml uploads one file with actions/upload-artifact, which GitHub packs
+  into a zip: the root is therefore <zip-file> holding exactly one executable.
+  The workflow passes `version` (Cargo.toml's version); SignPath refuses to sign
+  unless the file's ProductName is SPECTRA and its ProductVersion equals it.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="spectra-${version}-windows-x64.exe" product-name="SPECTRA" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

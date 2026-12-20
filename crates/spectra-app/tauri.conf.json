@@ -16,6 +16,8 @@
   },
   "bundle": {
     "active": false,
+    "publisher": "SPECTRA contributors",
+    "copyright": "Copyright (C) 2026 SPECTRA contributors. GPL-3.0-only.",
     "icon": ["icons/icon.ico"]
   }
 }
