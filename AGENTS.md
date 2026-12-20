@@ -9,7 +9,7 @@
 
 Источники истины, в порядке приоритета:
 
-1. `docs/DESIGN.md`, **раздел 0 «Журнал решений» (D1–D45)** — утверждённые решения.
+1. `docs/DESIGN.md`, **раздел 0 «Журнал решений» (D1–D46)** — утверждённые решения.
 2. `docs/DESIGN.md`, остальные разделы — архитектура и контракт.
 3. `spec/` — нормативный контракт для бэкендов.
 4. `CONTRIBUTING.md` — проверки, правила изменений, ручные проверки на Windows, регресс перед релизом.
@@ -91,6 +91,7 @@ cargo clippy --workspace -- -D warnings          # shipping config: без dev-c
 cargo test --workspace --all-features
 cargo xwin check --workspace --all-targets --all-features --target x86_64-pc-windows-msvc
 cargo xwin clippy -p spectra-collect --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+licenses/generate.sh --check                     # после смены зависимостей; cargo-about 0.9 (D46)
 ```
 
 **На Windows** вместо двух команд `cargo xwin` запускается обычный `cargo clippy` и `cargo test`: они нативно собирают и `win/`, и `tests/windows.rs`. CMake и NASM не нужны. Если в системе задана переменная `CC` (на машине владельца она указывает на `cl.exe`), перед cargo выполни `Remove-Item Env:CC`. Иначе крейт `cc` не подставит пути Windows SDK, и aws-lc-sys упадёт с `C1034`. Если rustup только что поставлен, а терминал старый, добавь в PATH `$env:USERPROFILE\.cargo\bin`.
@@ -99,7 +100,7 @@ cargo xwin clippy -p spectra-collect --all-targets --target x86_64-pc-windows-ms
 
 Кросс-проверка под Windows на Mac идёт через `cargo-xwin` (C-код aws-lc-rs): `brew install llvm`, `cargo install --locked cargo-xwin`, PATH: `/opt/homebrew/opt/llvm/bin:$HOME/.cargo/bin`. MSVC CRT/SDK скачиваются в кэш при первом запуске (лицензию Microsoft владелец принял). Это проверка компиляции, не запуск.
 
-### Состояние (2026-12-20, после P9)
+### Состояние (2026-12-20, после P9 и подготовки подписи D46)
 
 Фазы P0–P9 закрыты и ждут ревью владельца. Первый релиз — `v0.1.0` (pre-release, 2026-12-20, по просьбе владельца до 24-часового фаззинга). `release.yml` по тегу создаёт черновик; теги ставятся и релизы публикуются только с согласия владельца.
 
@@ -114,7 +115,10 @@ cargo xwin clippy -p spectra-collect --all-targets --target x86_64-pc-windows-ms
   - защита навигации окна (P9) — до живого регресса владельца;
   - **24 ч фаззинга** (критерий P9) перенесены владельцем на понедельник 2026-12-21: `FUZZ_WORK=~/spectra-fuzz fuzz/run-all.sh 86400` в WSL, корпус (790 МБ) уже там.
 - **Контракт** после P1 менялся (D38, D39, D42–D44, уточнения P9) без повышения версии: спецификация ещё не была выпущена. После `v0.1.0` — строго semver (§3).
-- **Следующее:** 24 ч фаззинга (понедельник 2026-12-21); найденное — в патч-релиз `v0.1.x`. Потом: второй аккаунт Windows, Windows 10, Authenticode (DESIGN §17).
+- **Подпись через SignPath Foundation (D46, 2026-12-20), этап 1 — подготовка репозитория.** Сделано: `PRIVACY.md` и `PRIVACY.ru.md` (по коду и `report.schema.json`); карточка «Ваши данные» на экране согласия с адресом полной политики и кнопкой «Скопировать адрес» (без ссылки и браузера, тесты в `App.test.tsx`); раздел «Code signing policy» в `README.md`, ссылки в `SECURITY.md` и тексте релиза; `THIRD_PARTY_LICENSES.md` из `licenses/generate.sh` (cargo-about 0.9.3 для крейтов Windows-сборки без build/dev, `licenses/npm.mjs` для пакетов `ui`), задание `licenses` в CI; метаданные exe (`bundle.publisher`, `bundle.copyright` в `tauri.conf.json`) и их проверка в `release.yml`; `release.yml` с SignPath (`SPECTRA_SIGN`, переменные `SIGNPATH_*`, секрет `SIGNPATH_API_TOKEN`), проверкой подписи и хэшем/attestation от выпускаемого файла; `.signpath/artifact-configuration.xml` — копия для кабинета SignPath; блок «Why the browser and Windows warn» в `docs/BACKEND_GUIDE.md`.
+- **Не проверено [S] по подписи:** ветка `SPECTRA_SIGN=true` целиком (нет организации в SignPath): вход действия, распаковка подписанного артефакта в `signed/`, проверка издателя `SignPath Foundation`; конфигурация артефакта не загружалась в SignPath; сетевые обращения WebView2 и проверки сертификатов Windows описаны по документации и коду `rustls-platform-verifier` 0.7.1, без записи трафика.
+- **Открытый вопрос владельцу:** в exe статически линкуется `WebView2LoaderStatic.lib` из SDK Microsoft (через `webview2-com-sys`): лицензия BSD-3-Clause, но исходники не опубликованы. Условие SignPath «No proprietary code» и совместимость с GPL-3.0 нужно решить (см. `THIRD_PARTY_LICENSES.md`).
+- **Следующее:** решение по загрузчику WebView2; заявка в SignPath (этап 2, подаёт владелец); после одобрения — подключение, пробная подпись, `v0.1.1` подписанным. 24 ч фаззинга (понедельник 2026-12-21); найденное — в патч-релиз `v0.1.x`. Потом: второй аккаунт Windows, Windows 10.
 
 ### Что важно знать (не видно из кода)
 

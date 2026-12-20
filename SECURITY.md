@@ -43,7 +43,7 @@ as untrusted too: it gets no keys, tokens or backend URLs and cannot reach the n
 |---|---|---|
 | **Forged client** sends a clean report | Live screen and voice; identity binding on the backend (Steam data, IP, in-game challenge code); signed, replay-protected requests | **High, by design.** An open-source user-mode client can always be rebuilt and modified. The live session is the primary defense; the report is an aid for the admin, never a verdict. |
 | **Malicious backend**: phishing for the screen, probing the disk | Consent screen with the domain shown in full (IDN in Unicode and punycode, mixed alphabets in red); nothing runs without consent; the client never executes anything it receives; rules are declarative data; probes check exact paths only (no wildcards, no listing, no `..`, no device names, network paths or NTFS streams), at most 5000 in 120 s; the player sees every probe in "what was sent" | Probes can tell whether an exact path exists, with admin rights. Before consent the player sees only how many probes there are. |
-| **Backend serves a modified executable** | SHA-256 in every release and a build provenance attestation; the protocol asks backends to show the hash and the release link | Players rarely compare hashes. Releases are not Authenticode-signed yet, so SmartScreen does not help. |
+| **Backend serves a modified executable** | SHA-256 in every release and a build provenance attestation; the protocol asks backends to show the hash and the release link | Players rarely compare hashes. Releases are not Authenticode-signed yet ([code signing policy](README.md#code-signing-policy)), so SmartScreen does not help. |
 | **Man in the middle** | HTTPS only, rustls with the system certificate store, no way to turn verification off in releases; no redirects | — |
 | **Stolen session code** | One-time code, short claim deadline, bound to the client's key at claim | The window between download and claim. |
 | **Replayed or altered requests** | Ed25519 signature over method, path, timestamp, nonce and body hash; ±60 s window; nonce store on the backend | Depends on the backend implementing the checks. |
@@ -92,3 +92,16 @@ gh attestation verify .\SPECTRA_*.exe --repo Armatura-Create/spectra
 ```
 
 The second command checks that the file was built by this repository's release workflow.
+
+## Code signing
+
+Signing goes through SignPath Foundation; the rules, the roles and the current status are
+in the [code signing policy](README.md#code-signing-policy). Releases are not signed yet.
+Once they are, the signature must be valid and the signer must be **SignPath Foundation**:
+
+```powershell
+Get-AuthenticodeSignature .\SPECTRA_*.exe | Format-List Status, SignerCertificate
+```
+
+A signed file whose signer is anyone else is not ours: report it as described above. The
+SHA-256 and the attestation in a signed release are computed from the signed file.

@@ -35,11 +35,60 @@ Content-Disposition: attachment; filename="SPECTRA_cs.example.com_K7F2QX9A3M.exe
   not allowed in Windows file names. IDN hosts go in punycode.
 - A redirect to GitHub cannot set the file name. Serve the bytes from your origin.
 - On the download page, show **the SHA-256 and a link to the release** it belongs to, and
-  a short note: "SPECTRA is open source; Windows warns because the file is not
-  code-signed yet".
+  a short note on why the browser and Windows may warn (below).
 - Also show the fallback link `https://cs.example.com/…?spectra_session=K7F2QX9A3M`. If the
   browser renamed the file, the player pastes it into the client (or the client finds it in
   the clipboard).
+
+### Why the browser and Windows warn
+
+Browsers (Chrome, Edge) and Windows SmartScreen judge a downloaded program by its
+signature and by how many people have downloaded it before. Releases of SPECTRA are not
+code-signed yet: signing through SignPath Foundation is being prepared
+([code signing policy](../README.md#code-signing-policy)). A new version is also
+downloaded rarely at first. So a player may see "this file is not commonly downloaded" in
+the browser or "Windows protected your PC" when starting it. Once releases are signed,
+Windows will show **SignPath Foundation** as the publisher; a signed file still builds
+reputation over time, so a warning can appear for a while after each new version.
+
+What helps players, and what to put on the page:
+
+- the SHA-256 of the file and the link to the release it came from, so the player can
+  compare them (`Get-FileHash .\SPECTRA_*.exe`);
+- a plain explanation that the warning is about an unsigned or rarely downloaded file,
+  not about something found in it;
+- how to keep the file in the browser and start it, in the browser's own words: in Edge
+  "…" → "Keep" → "Show more" → "Keep anyway", in Chrome "Keep"; in the Windows dialog
+  "More info" → "Run anyway".
+
+Do not tell players to turn off their antivirus, SmartScreen, Defender or the browser's
+Safe Browsing, and do not tell them to add SPECTRA to exclusions. A check never needs it,
+and players who learn to do it are easier to trick. If an antivirus deletes the file,
+report it to the vendor as a false positive with the release link, and to us in an
+issue.
+
+Text you can use on the download page (replace `<SHA-256>` and `<release link>`):
+
+> **Why does the browser or Windows warn?**
+> SPECTRA is a free open-source program. Releases are not code-signed yet, and a new
+> version is downloaded rarely at first, so Chrome, Edge or Windows may warn that the file
+> is uncommon or unrecognized. This is not about anything found in the file. Check that
+> the file is the official one: its SHA-256 must be `<SHA-256>`, the same as on the
+> [release page](<release link>). Then choose "Keep" in the browser and, when you run it,
+> "More info" → "Run anyway". Never turn off your antivirus or SmartScreen for a check.
+
+> **Почему браузер или Windows предупреждают?**
+> SPECTRA - бесплатная программа с открытым кодом. Выпуски пока не подписаны цифровой
+> подписью, а новую версию поначалу скачивают редко, поэтому Chrome, Edge или Windows могут
+> предупредить, что файл редкий или неизвестный. Это не значит, что в файле что-то нашли.
+> Проверьте, что файл официальный: его SHA-256 должен быть `<SHA-256>`, как на
+> [странице выпуска](<release link>). Затем выберите в браузере «Сохранить», а при запуске -
+> «Подробнее» → «Выполнить в любом случае». Не отключайте антивирус и SmartScreen ради
+> проверки.
+
+When releases are signed, replace the first sentences with: "SPECTRA is signed; Windows
+shows SignPath Foundation as the publisher. A new version may still be uncommon for a
+while."
 
 ## 2. Sessions and codes
 

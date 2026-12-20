@@ -43,7 +43,8 @@ There is no verdict. The admin decides, and the live session weighs more than th
   to type. Before it does anything, SPECTRA shows that address in large letters.
 - Check that the file is genuine: the page should show its SHA-256, and it must match a
   [release](https://github.com/Armatura-Create/spectra/releases) here
-  (`Get-FileHash .\SPECTRA_*.exe`). The file is not code-signed yet, so Windows warns about it.
+  (`Get-FileHash .\SPECTRA_*.exe`). Releases are not code-signed yet (see
+  [Code signing policy](#code-signing-policy)), so Windows warns about the file.
 - SPECTRA asks for administrator rights: Windows keeps the launch history it reads behind
   them.
 - It never installs anything, never runs in the background, never reads your files' contents
@@ -51,6 +52,9 @@ There is no verdict. The admin decides, and the live session weighs more than th
   After the window closes, nothing of it is left on the PC.
 - "What was sent" shows everything the server received, down to the last line. "End check"
   stops everything at any moment.
+- Your data goes only to your community's servers, never to the authors of SPECTRA. What is
+  collected and who is responsible for it: [privacy policy](PRIVACY.md)
+  ([кратко по-русски](PRIVACY.ru.md)).
 
 Requirements: Windows 10 22H2 or Windows 11, x64, with the WebView2 Runtime (built into
 Windows 11).
@@ -98,6 +102,39 @@ SPECTRA runs elevated and talks to third-party servers, so it is built defensive
 client executes nothing it receives, the window has no network access, every parser of
 untrusted data is fuzzed. The threat model and how to report a vulnerability are in
 [`SECURITY.md`](SECURITY.md).
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+**Status:** the application to SignPath Foundation is being prepared. Releases up to now,
+including v0.1.0, are **not signed**; each release says whether it is signed. Until then,
+check a file by its SHA-256 and build attestation ([`SECURITY.md`](SECURITY.md#verifying-a-release)).
+
+How releases are signed, once the application is approved:
+
+- Only files built by this repository's [release workflow](.github/workflows/release.yml)
+  on GitHub-hosted runners, from a tagged commit, are signed: the portable
+  `spectra-<version>-windows-x64.exe`. Its metadata (product name `SPECTRA`, product version
+  equal to the release version) is checked by SignPath before signing.
+- Every signing request is approved by hand by the approver below.
+- The signer shown by Windows is **SignPath Foundation**.
+
+Team roles:
+
+- Authors (committers): [Armatura-Create](https://github.com/Armatura-Create) and
+  [serv-up](https://github.com/serv-up);
+- Reviewer: [Armatura-Create](https://github.com/Armatura-Create); changes from anyone else
+  come as pull requests and are reviewed before they are merged;
+- Approver (the only one): [Armatura-Create](https://github.com/Armatura-Create).
+
+All team members must use multi-factor authentication on GitHub and SignPath.
+
+Privacy: SPECTRA sends data to the community server the player sees and agrees to; see
+the [privacy policy](PRIVACY.md). Third-party components and their licenses are in
+[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md); the window is drawn by Microsoft Edge
+WebView2, see the [Microsoft Privacy Statement](https://www.microsoft.com/privacy/privacystatement).
 
 ## License
 

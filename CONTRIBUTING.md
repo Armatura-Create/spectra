@@ -2,7 +2,7 @@
 
 SPECTRA runs **elevated on other people's PCs** and talks to **third-party servers**.
 Every change is reviewed with that in mind; please read the rules below before you open a
-pull request. Architecture and the reasons behind decisions (D1–D45) are in
+pull request. Architecture and the reasons behind decisions (D1–D46) are in
 [`docs/DESIGN.md`](docs/DESIGN.md) (in Russian); the contract for backends is in [`spec/`](spec).
 
 ## Setup
@@ -28,7 +28,13 @@ cargo fmt --manifest-path fuzz/Cargo.toml --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo clippy --workspace -- -D warnings          # the shipping configuration, without dev-ca
 cargo test --workspace --all-features
+licenses/generate.sh --check   # after a dependency change; needs cargo-about 0.9
 ```
+
+A change of `Cargo.lock` or `ui/package-lock.json` usually changes the third-party licenses:
+run `licenses/generate.sh` and commit `THIRD_PARTY_LICENSES.md` with it. A new license must be
+OSI-approved and added to `about.toml` or `licenses/npm.mjs` in a reviewed commit: signed
+releases may contain open-source components only (D46).
 
 Fuzzing: see [`fuzz/README.md`](fuzz/README.md). A new parser of untrusted data needs a fuzz
 target.
@@ -187,4 +193,7 @@ closes the window, and no `spectra-webview-*` folder is left in `%TEMP%`.
 5. Windows 10 22H2, if a machine is available: the collector checks and the window checks.
 
 A tag `vX.Y.Z` makes `release.yml` build the exe and create a **draft** pre-release; a
-maintainer publishes it.
+maintainer publishes it. With signing switched on (D46, `SPECTRA_SIGN`), the build waits until
+the approver approves the signing request in SignPath, checks that the signature is valid and
+that the signer is SignPath Foundation, and only then computes the SHA-256 and the
+attestation. See the [code signing policy](README.md#code-signing-policy).
