@@ -12,7 +12,7 @@ cargo about generate --locked --fail -m crates/spectra-app/Cargo.toml licenses/r
   node licenses/npm.mjs
   printf '\n## Rust crates\n\nCrates linked into the exe (Windows target, without build and dev dependencies):\n'
   cat "$out.rust"
-} > "$out"
+} | tr -d '\r' > "$out" # some license texts use CRLF; the repository stores LF
 if [ "${1:-}" = "--check" ]; then
   if ! diff -u THIRD_PARTY_LICENSES.md "$out"; then
     echo "THIRD_PARTY_LICENSES.md is not current: run licenses/generate.sh" >&2
