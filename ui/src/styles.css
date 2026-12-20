@@ -298,3 +298,10 @@ button, input { font: inherit; color: inherit; }
   .spin { animation: none; }
   .bar > div { transition: none; }
 }
+
+/* Consent: the privacy notice (D46) */
+.privacy { display: flex; flex-direction: column; gap: 10px; }
+.privacy-text { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.privacy-link { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.privacy-link .mono { color: var(--text); }
+.privacy-copy { align-self: flex-start; }

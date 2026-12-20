@@ -6,6 +6,7 @@ import { samples, sentView } from './demo';
 import { I18nProvider, type Locale } from './i18n';
 import type { Backend } from './ipc';
 import { fakeMedia, type FakeMedia } from './media/fakes';
+import { PRIVACY_URL } from './components/PrivacyNote';
 import { RELEASES_URL } from './screens/ErrorScreen';
 import type { Model } from './types';
 
@@ -81,6 +82,26 @@ describe('consent', () => {
     expect(b.consent).toHaveBeenCalledWith(false);
   });
 
+  it('says where the data goes before consent and lets the policy address be copied', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const b = await show('consent');
+    const note = await screen.findByRole('region', { name: 'Ваши данные' });
+    expect(note.textContent).toContain('Авторы SPECTRA ничего не получают');
+    expect(within(note).getByTestId('privacy-url').textContent).toBe(PRIVACY_URL);
+    expect(PRIVACY_URL).toBe('https://github.com/Armatura-Create/spectra/blob/main/PRIVACY.md');
+    // Text and a copy button only: the elevated window opens no browser.
+    expect(within(note).queryByRole('link')).toBeNull();
+    const copy = within(note).getByRole('button', { name: 'Скопировать адрес' });
+    copy.focus();
+    expect(document.activeElement).toBe(copy);
+    fireEvent.click(copy);
+    expect(writeText).toHaveBeenCalledWith(PRIVACY_URL);
+    expect(await within(note).findByRole('button', { name: 'Адрес скопирован' })).toBeTruthy();
+    // Copying is not an answer: consent is still only the two buttons.
+    expect(b.consent).not.toHaveBeenCalled();
+  });
+
   it('shows punycode for an internationalized domain', async () => {
     await show('consent-idn');
     expect((await screen.findByTestId('domain')).textContent).toBe('проверка.лига-кс.рф');
@@ -101,6 +122,7 @@ describe('consent', () => {
   it('reads in English', async () => {
     await show('consent', 'en');
     expect(await screen.findByText('12 checks from the server')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Your data' }).textContent).toContain('The authors of SPECTRA receive nothing');
     fireEvent.click(screen.getByRole('button', { name: 'RU' }));
     expect(await screen.findByText('12 проверок от сервера')).toBeTruthy();
   });

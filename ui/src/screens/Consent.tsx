@@ -3,12 +3,14 @@ import { useEffect, useRef } from 'react';
 import { PlainHeader } from '../components/Chrome';
 import { DomainBlock } from '../components/Domain';
 import { Chat, ListCheck, Mic, Monitor, RecordingDot, Search } from '../components/Icons';
+import { PrivacyNote } from '../components/PrivacyNote';
 import { useI18n } from '../i18n';
 import type { ConsentView, DomainDisplay } from '../types';
 
 /**
  * What the player agrees to (DESIGN §13.4): the address, who checks, what
- * happens, what is not collected. Names from the backend are marked as such.
+ * happens, what is not collected, where the data goes (D46). Names from the
+ * backend are marked as such.
  */
 export function Consent({
   session,
@@ -118,6 +120,7 @@ export function Consent({
                 <li>{t('consent.not_names')}</li>
               </ul>
             </section>
+            <PrivacyNote />
             <section className="card card-pad" aria-label={t('consent.details')}>
               <dl className="dl">
                 {session.media_host && (
