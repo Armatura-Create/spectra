@@ -2310,7 +2310,7 @@ dependencies = [
 
 [[package]]
 name = "mock-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "axum-server",
@@ -3674,7 +3674,7 @@ dependencies = [
 
 [[package]]
 name = "spectra-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "mock-server",
  "serde",
@@ -3690,7 +3690,7 @@ dependencies = [
 
 [[package]]
 name = "spectra-collect"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "serde_json",
@@ -3704,7 +3704,7 @@ dependencies = [
 
 [[package]]
 name = "spectra-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -3727,7 +3727,7 @@ dependencies = [
 
 [[package]]
 name = "spectra-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek",
@@ -3744,7 +3744,7 @@ dependencies = [
 
 [[package]]
 name = "spectra-rules"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regex",
  "serde_json",

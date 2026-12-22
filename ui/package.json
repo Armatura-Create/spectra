@@ -1,7 +1,7 @@
 {
   "name": "spectra-ui",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "SPECTRA client UI: React in WebView2, embedded into spectra-app.",
   "license": "GPL-3.0-only",
   "type": "module",

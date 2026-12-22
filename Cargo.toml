@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/spectra-app", "crates/spectra-collect", "crates/spectra-core", "crates/spectra-protocol", "crates/spectra-rules", "mock-server"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.92"
 repository = "https://github.com/Armatura-Create/spectra"

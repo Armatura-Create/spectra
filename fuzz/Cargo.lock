@@ -1304,7 +1304,7 @@ dependencies = [
 
 [[package]]
 name = "spectra-collect"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "sha2",
@@ -1317,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "spectra-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "flate2",
@@ -1351,7 +1351,7 @@ dependencies = [
 
 [[package]]
 name = "spectra-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "ed25519-dalek",
@@ -1367,7 +1367,7 @@ dependencies = [
 
 [[package]]
 name = "spectra-rules"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regex",
  "serde_json",
