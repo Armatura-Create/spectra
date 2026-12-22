@@ -191,6 +191,17 @@ async fn from_the_file_name_to_the_end_screen() {
         chatted.admin.as_ref().map(|a| (a.name.as_str(), a.present)),
         Some(("Alex", true))
     );
+    // A code issued while the scan runs: the report says that it was shown.
+    server.push_event(
+        &code,
+        ControlEvent::ChallengeIssued(ChallengeIssued {
+            code: "K7F2QX".into(),
+        }),
+    );
+    let coded = h
+        .wait("code", Duration::from_secs(30), |m| m.challenge.is_some())
+        .await;
+    let during_scan = matches!(&coded.phase, Phase::Scanning { scan } if scan.percent < 95 && !scan.stages.is_empty());
 
     h.wait("report sent", SCAN_TIMEOUT, |m| {
         matches!(m.phase, Phase::Sent)
@@ -200,6 +211,13 @@ async fn from_the_file_name_to_the_end_screen() {
         server.report_id(&code).is_some(),
         "the backend has the report"
     );
+    // Off Windows the scan may be over before the code arrives.
+    if during_scan {
+        let report = server.report(&code).unwrap();
+        let challenge = &report["identity_binding"]["challenge"];
+        assert_eq!(challenge["issued"], true, "{challenge}");
+        assert!(challenge["displayed_at"].is_string(), "{challenge}");
+    }
     let sent = h.flow.sent_view().unwrap();
     assert_eq!(
         sent.probes.len(),
@@ -530,6 +548,16 @@ async fn live_media_events_state_and_signalling() {
         }),
     });
     assert!(h.flow.model().media.unwrap().monitor_request.is_none());
+
+    // The code came with the claim: the report says when the window showed it.
+    h.wait("report sent", SCAN_TIMEOUT, |m| {
+        matches!(m.phase, Phase::Sent)
+    })
+    .await;
+    let report = server.report(&code).unwrap();
+    let challenge = &report["identity_binding"]["challenge"];
+    assert_eq!(challenge["issued"], true, "{challenge}");
+    assert!(challenge["displayed_at"].is_string(), "{challenge}");
 
     // The end frees the media server's resources.
     h.flow.end_check();

@@ -286,7 +286,7 @@ pub struct ScanRequest {
     pub clock_skew_ms: i64,
     pub challenge_issued: bool,
     /// When the window first showed the challenge code (RFC 3339), if it did
-    /// before the report was built (report `identity_binding.challenge`).
+    /// before the scan (report `identity_binding.challenge`).
     pub challenge_displayed_at: Option<String>,
     /// The backend's rules and probes with the reference the player consented to.
     pub backend_ruleset: Option<(Ruleset, RulesetRef)>,
@@ -350,7 +350,8 @@ pub async fn scan(
         identity_binding: IdentityBinding {
             steam: facts.steam,
             challenge: ChallengeState {
-                issued: challenge_issued,
+                // A code shown without one in the claim came with `challenge_issued`.
+                issued: challenge_issued || challenge_displayed_at.is_some(),
                 displayed_at: challenge_displayed_at,
             },
             limitations: identity_limitations,

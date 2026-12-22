@@ -14,7 +14,7 @@ use spectra_core::{ApiClient, CoreError};
 use spectra_protocol::common::{ClientInfo, Stage};
 use spectra_protocol::events::{ControlEvent, SessionEndedReason};
 use spectra_protocol::problem::ProblemCode;
-use spectra_protocol::report::Report;
+use spectra_protocol::report::{ChallengeState, Report};
 use spectra_protocol::session::{
     ConsentItem, DiscoveryError, DisplayState, EndReason, MediaState, StageStatus, StateUpdate,
 };
@@ -332,10 +332,17 @@ impl Flow {
             });
         })
         .await;
-        let report = match result {
+        let mut report = match result {
             Ok(report) => report,
             Err(error) => return self.fail(&error, true),
         };
+        // A code that came during the scan was shown as well.
+        if let Some(shown) = self.lock().challenge_shown_at.clone() {
+            report.identity_binding.challenge = ChallengeState {
+                issued: true,
+                displayed_at: Some(shown),
+            };
+        }
         self.set_state(Stage::Upload, StageStatus::Running, 95);
         self.update(|i| {
             if matches!(i.model.phase, Phase::Scanning { .. }) {
