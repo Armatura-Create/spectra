@@ -6,7 +6,9 @@
 # repository variable SPECTRA_SIGN=true, with the variables SIGNPATH_ORGANIZATION_ID,
 # SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG and
 # SIGNPATH_ARTIFACT_CONFIGURATION_SLUG and the secret SIGNPATH_API_TOKEN. Each
-# signing request waits for a person to approve it in SignPath. Without
+# signing request waits for a person to approve it in SignPath. Only a pushed tag is
+# signed for release. A manual run with `sign` asks for a trial signature under the
+# test policy (SIGNPATH_TEST_POLICY_SLUG) and keeps it as a separate artifact. Without
 # SPECTRA_SIGN the release is built unsigned and its notes say so; with it, a
 # failed or rejected signature stops the release.
 #
@@ -20,6 +22,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      sign:
+        description: "Trial signature under SignPath's test policy; never released"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,6 +59,8 @@ jobs:
         id: version
         env:
           SPECTRA_SIGN: ${{ vars.SPECTRA_SIGN }}
+          TRIAL_SIGN: ${{ inputs.sign }}
+          TEST_POLICY: ${{ vars.SIGNPATH_TEST_POLICY_SLUG }}
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           $tauri = (Get-Content crates/spectra-app/tauri.conf.json -Raw | ConvertFrom-Json).version
@@ -61,7 +70,12 @@ jobs:
           }
           "version=$version" >> $env:GITHUB_OUTPUT
           "exe=spectra-$version-windows-x64.exe" >> $env:GITHUB_OUTPUT
-          "signed=$(if ($env:SPECTRA_SIGN -eq 'true') { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+          $release = $env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_TYPE -eq 'tag'
+          $signed = $release -and $env:SPECTRA_SIGN -eq 'true'
+          $trial = -not $release -and $env:TRIAL_SIGN -eq 'true'
+          if ($trial -and -not $env:TEST_POLICY) { throw 'a trial signature needs the variable SIGNPATH_TEST_POLICY_SLUG' }
+          "signed=$("$signed".ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "trial=$("$trial".ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -104,6 +118,7 @@ jobs:
       - name: Collect the unsigned executable
         run: |
           New-Item -ItemType Directory unsigned, dist | Out-Null
+          Copy-Item LICENSE, THIRD_PARTY_LICENSES.md dist
           Copy-Item target/release/spectra.exe "unsigned/${{ steps.version.outputs.exe }}"
       - name: Upload the unsigned executable
         id: upload-unsigned
@@ -113,13 +128,13 @@ jobs:
           path: unsigned/${{ steps.version.outputs.exe }}
           if-no-files-found: error
       - name: Sign (SignPath Foundation, D46)
-        if: steps.version.outputs.signed == 'true'
+        if: steps.version.outputs.signed == 'true' || steps.version.outputs.trial == 'true'
         uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          signing-policy-slug: ${{ steps.version.outputs.trial == 'true' && vars.SIGNPATH_TEST_POLICY_SLUG || vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
           github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
           parameters: |
@@ -148,6 +163,23 @@ jobs:
             throw "the signed file is $($info.ProductName) $($info.ProductVersion)"
           }
           Copy-Item $path "dist/$env:EXE"
+      - name: Look at the trial signature
+        # A test certificate is not trusted by Windows, so the status is only shown.
+        if: steps.version.outputs.trial == 'true'
+        run: |
+          $sig = Get-AuthenticodeSignature "signed/${{ steps.version.outputs.exe }}"
+          if (-not $sig.SignerCertificate) { throw "no signature: $($sig.StatusMessage)" }
+          $signer = $sig.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+          "Trial signature: $($sig.Status), signer $signer"
+          if ($signer -eq 'SignPath Foundation') { throw 'the test policy signs with the release certificate' }
+      - name: Keep the trial signature apart
+        if: steps.version.outputs.trial == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spectra-${{ steps.version.outputs.version }}-trial-signature
+          path: signed/
+          retention-days: 3
+          if-no-files-found: error
       - name: Keep the unsigned executable
         if: steps.version.outputs.signed != 'true'
         run: Copy-Item "unsigned/${{ steps.version.outputs.exe }}" "dist/${{ steps.version.outputs.exe }}"
@@ -167,7 +199,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -191,12 +223,18 @@ jobs:
           hash="$(cut -d' ' -f1 dist/SHA256SUMS.txt)"
           policy="https://github.com/$GITHUB_REPOSITORY#code-signing-policy"
           if [ "$SIGNED" = "true" ]; then
-            signing="The executable is code-signed (Authenticode); Windows shows **SignPath Foundation** as the signer. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See the [code signing policy]($policy). You can also check the hash and the build:"
+            signing="The executable is code-signed (Authenticode); Windows shows **SignPath Foundation** as the signer. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See the [Code signing policy]($policy). You can also check the hash and the build:"
           else
-            signing="**The executable is not code-signed** (see the [code signing policy]($policy)), so Windows SmartScreen and browsers warn about it. Check that the file you got is this build:"
+            signing="**The executable is not code-signed** (see the [Code signing policy]($policy)), so Windows SmartScreen and browsers warn about it. Check that the file you got is this build:"
           fi
           cat > notes.md <<EOF
-          SPECTRA $VERSION for Windows 10 22H2 and Windows 11 (x64). Needs the WebView2 Runtime.
+          SPECTRA lets a CS2 community check a player's PC with the player's consent: it scans
+          processes, drivers, traces of programs and CS2 files, sends a signed report to that
+          community's own server and shares one monitor and the microphone with its admin. The
+          player sees the server's address before agreeing and what was in the report after it.
+
+          Version $VERSION for Windows 10 22H2 and Windows 11 (x64). Needs the WebView2 Runtime. It
+          asks for administrator rights and installs nothing: to remove it, delete the file.
 
           **SHA-256 of \`$EXE\`:** \`$hash\`
 
@@ -209,7 +247,8 @@ jobs:
 
           The hash does not depend on the file name: a backend serves this same file as
           \`SPECTRA_<host>_<code>.exe\`. What SPECTRA collects and where it sends it:
-          [privacy policy](https://github.com/$GITHUB_REPOSITORY/blob/main/PRIVACY.md).
+          [privacy policy](https://github.com/$GITHUB_REPOSITORY/blob/main/PRIVACY.md). Licenses:
+          GPL-3.0 (\`LICENSE\`), third-party components in \`THIRD_PARTY_LICENSES.md\`.
           EOF
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" --draft --prerelease \
