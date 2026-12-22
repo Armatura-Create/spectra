@@ -87,7 +87,7 @@ describe('consent', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const b = await show('consent');
     const note = await screen.findByRole('region', { name: 'Ваши данные' });
-    expect(note.textContent).toContain('Авторы SPECTRA ничего не получают');
+    expect(note.textContent).toContain('Проект SPECTRA ничего не получает');
     expect(within(note).getByTestId('privacy-url').textContent).toBe(PRIVACY_URL);
     expect(PRIVACY_URL).toBe('https://github.com/Armatura-Create/spectra/blob/main/PRIVACY.md');
     // Text and a copy button only: the elevated window opens no browser.
@@ -122,7 +122,7 @@ describe('consent', () => {
   it('reads in English', async () => {
     await show('consent', 'en');
     expect(await screen.findByText('12 checks from the server')).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Your data' }).textContent).toContain('The authors of SPECTRA receive nothing');
+    expect(screen.getByRole('region', { name: 'Your data' }).textContent).toContain('The SPECTRA project receives nothing');
     fireEvent.click(screen.getByRole('button', { name: 'RU' }));
     expect(await screen.findByText('12 проверок от сервера')).toBeTruthy();
   });

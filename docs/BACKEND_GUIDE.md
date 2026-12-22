@@ -38,7 +38,12 @@ Content-Disposition: attachment; filename="SPECTRA_cs.example.com_K7F2QX9A3M.exe
   a short note on why the browser and Windows may warn (below).
 - Also show the fallback link `https://cs.example.com/…?spectra_session=K7F2QX9A3M`. If the
   browser renamed the file, the player pastes it into the client (or the client finds it in
-  the clipboard).
+  the clipboard). The same link works with the file from the GitHub release, so offer that as
+  an equal way: "download SPECTRA from GitHub and paste this link". A cautious player should
+  not have to take the program from you.
+- For the player this page is the download page of SPECTRA. Link its
+  [privacy policy](../PRIVACY.md), [code signing policy](../README.md#code-signing-policy) and
+  source code there, next to **your own** privacy policy (section 8).
 
 ### Why the browser and Windows warn
 
@@ -54,37 +59,45 @@ reputation over time, so a warning can appear for a while after each new version
 What helps players, and what to put on the page:
 
 - the SHA-256 of the file and the link to the release it came from, so the player can
-  compare them (`Get-FileHash .\SPECTRA_*.exe`);
-- a plain explanation that the warning is about an unsigned or rarely downloaded file,
-  not about something found in it;
+  compare them (`Get-FileHash .\SPECTRA_*.exe`). Ask them to compare with the release page on
+  GitHub, not only with your page;
+- a plain explanation that an "uncommon", "suspicious" or "unrecognized" warning is about an
+  unsigned or rarely downloaded file. A warning that names a virus or calls the file
+  **dangerous** is a different case: the player should not run the file and should tell you,
+  and you should compare its hash with the release and tell us in an issue;
 - how to keep the file in the browser and start it, in the browser's own words: in Edge
-  "…" → "Keep" → "Show more" → "Keep anyway", in Chrome "Keep"; in the Windows dialog
-  "More info" → "Run anyway".
+  "…" → "Keep" → "Show more" → "Keep anyway", in Chrome "Download suspicious file" or "Keep"
+  (the wording changes between versions); in the Windows dialog "More info" → "Run anyway".
 
 Do not tell players to turn off their antivirus, SmartScreen, Defender or the browser's
 Safe Browsing, and do not tell them to add SPECTRA to exclusions. A check never needs it,
 and players who learn to do it are easier to trick. If an antivirus deletes the file,
-report it to the vendor as a false positive with the release link, and to us in an
-issue.
+first compare the hash of what you serve with the release. If it is the same, report it to the
+vendor as a false positive with the release link, and to us in an issue; if not, stop serving
+it.
 
 Text you can use on the download page (replace `<SHA-256>` and `<release link>`):
 
 > **Why does the browser or Windows warn?**
 > SPECTRA is a free open-source program. Releases are not code-signed yet, and a new
 > version is downloaded rarely at first, so Chrome, Edge or Windows may warn that the file
-> is uncommon or unrecognized. This is not about anything found in the file. Check that
-> the file is the official one: its SHA-256 must be `<SHA-256>`, the same as on the
-> [release page](<release link>). Then choose "Keep" in the browser and, when you run it,
-> "More info" → "Run anyway". Never turn off your antivirus or SmartScreen for a check.
+> is uncommon, suspicious or unrecognized. First check that the file is the official one:
+> its SHA-256 must be `<SHA-256>`, the same as on the [release page](<release link>). Then
+> choose "Download suspicious file" or "Keep" in the browser and, when you run it, "More
+> info" → "Run anyway". If the hash differs, or a warning names a virus or calls the file
+> dangerous, do not run it and tell us. You can also download SPECTRA from the release page
+> and paste the link to your check. Never turn off your antivirus or SmartScreen for a check.
 
 > **Почему браузер или Windows предупреждают?**
 > SPECTRA - бесплатная программа с открытым кодом. Выпуски пока не подписаны цифровой
 > подписью, а новую версию поначалу скачивают редко, поэтому Chrome, Edge или Windows могут
-> предупредить, что файл редкий или неизвестный. Это не значит, что в файле что-то нашли.
-> Проверьте, что файл официальный: его SHA-256 должен быть `<SHA-256>`, как на
-> [странице выпуска](<release link>). Затем выберите в браузере «Сохранить», а при запуске -
-> «Подробнее» → «Выполнить в любом случае». Не отключайте антивирус и SmartScreen ради
-> проверки.
+> предупредить, что файл редкий, подозрительный или неизвестный. Сначала проверьте, что файл
+> официальный: его SHA-256 должен быть `<SHA-256>`, как на [странице выпуска](<release link>).
+> Затем выберите в браузере «Скачать подозрительный файл» или «Сохранить», а при запуске -
+> «Подробнее» → «Выполнить в любом случае». Если хэш другой или предупреждение называет вирус
+> или опасный файл, не запускайте его и напишите нам. Можно скачать SPECTRA и со страницы
+> выпуска, а в программу вставить ссылку на проверку. Не отключайте антивирус и SmartScreen
+> ради проверки.
 
 When releases are signed, replace the first sentences with: "SPECTRA is signed; Windows
 shows SignPath Foundation as the publisher. A new version may still be uncommon for a
@@ -172,8 +185,10 @@ Every request after claim is signed (PROTOCOL §6). The usual mistakes:
 
 ## 8. Storing data and privacy
 
-A report holds personal data: the player's SteamID64, file paths that contain the Windows
-user name, the list of programs run in the last N days, device names, and CS2 configs.
+A report holds personal data: the SteamID64 of every Steam account used on the PC, the
+Windows account SID, file paths that contain Windows user names, command lines of unsigned
+programs, traces of programs and scripts for the last N days (also of other people who use
+the PC), devices, Defender exclusions, registry values your probes ask for, and CS2 configs.
 Recordings hold the player's screen and voice.
 
 - Publish a privacy policy that says what you collect, why, for how long and who sees it.
@@ -195,4 +210,5 @@ The short list is PROTOCOL §12. Before you invite players:
 - [ ] Signatures, nonces and the report envelope pass the test vectors.
 - [ ] TURN works from a network behind NAT.
 - [ ] The admin UI escapes report strings and shows limitations and advice, not a verdict.
-- [ ] The privacy policy and the retention job are in place.
+- [ ] Your privacy policy and the retention job are in place, and the download page links
+      SPECTRA's privacy and code signing policies.

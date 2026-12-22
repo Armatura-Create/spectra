@@ -2,7 +2,7 @@
 
 SPECTRA runs **elevated on other people's PCs** and talks to **third-party servers**.
 Every change is reviewed with that in mind; please read the rules below before you open a
-pull request. Architecture and the reasons behind decisions (D1–D46) are in
+pull request. Architecture and the reasons behind decisions (D1–D48) are in
 [`docs/DESIGN.md`](docs/DESIGN.md) (in Russian); the contract for backends is in [`spec/`](spec).
 
 ## Setup
@@ -59,7 +59,8 @@ target.
 9. **Everything from a backend is untrusted**: shown as text, size-limited, parsed without
    panics.
 10. Regular expressions from rules use the `regex` crate only (linear time).
-11. **No telemetry**, no update checks: the client talks only to the current session's backend.
+11. **No telemetry**, no update checks: the client talks only to the current session's backend,
+    its media server and the STUN/TURN servers it names.
 12. **No secrets in the repository**, not even "real" test ones, and **no data from real
     machines** (dumps, reports, logs): the repository is public.
 

@@ -32,29 +32,34 @@ There is no verdict. The admin decides, and the live session weighs more than th
 
 | Consent | Scan |
 |---|---|
-| ![The consent screen: the server address, what will happen and what is not collected](docs/images/consent.png) | ![The scan in progress, with the chat beside it](docs/images/scanning.png) |
+| ![The consent screen: the server address, what will happen and where the data goes](docs/images/consent.png) | ![The scan in progress, with the chat beside it](docs/images/scanning.png) |
 | **What was sent** | **Voice and screen** |
-| ![Everything the server received, down to each probe](docs/images/sent.png) | ![Choosing voice or chat and sharing a monitor](docs/images/live.png) |
+| ![The report the server received, down to each probe](docs/images/sent.png) | ![Choosing voice or chat and sharing a monitor](docs/images/live.png) |
 
 ## For players
 
-- Download SPECTRA **only from your community's check page**. The file name carries the
-  server address and the session code (`SPECTRA_<server>_<code>.exe`), so there is nothing
-  to type. Before it does anything, SPECTRA shows that address in large letters.
-- Check that the file is genuine: the page should show its SHA-256, and it must match a
-  [release](https://github.com/Armatura-Create/spectra/releases) here
-  (`Get-FileHash .\SPECTRA_*.exe`). Releases are not code-signed yet (see
+- There are two ways to get SPECTRA. From your community's check page: the file name
+  carries the server address and the session code (`SPECTRA_<server>_<code>.exe`), so there
+  is nothing to type. Or from the
+  [releases](https://github.com/Armatura-Create/spectra/releases) here: start it and paste the
+  link to your check. Nowhere else.
+- Before it does anything, SPECTRA shows the server's address in large letters. Agree only
+  if you know this community and expect a check from it.
+- Check that a file from a community's page is genuine: its SHA-256
+  (`Get-FileHash .\SPECTRA_*.exe`) must match the one in the
+  [release](https://github.com/Armatura-Create/spectra/releases). Open the release yourself:
+  a dishonest page can show any number. Releases are not code-signed yet (see
   [Code signing policy](#code-signing-policy)), so Windows warns about the file.
 - SPECTRA asks for administrator rights: Windows keeps the launch history it reads behind
   them.
-- It never installs anything, never runs in the background, never reads your files' contents
-  (except CS2 configs, with passwords masked) and never controls your mouse or keyboard.
-  After the window closes, nothing of it is left on the PC.
-- "What was sent" shows everything the server received, down to the last line. "End check"
-  stops everything at any moment.
-- Your data goes only to your community's servers, never to the authors of SPECTRA. What is
-  collected and who is responsible for it: [privacy policy](PRIVACY.md)
-  ([кратко по-русски](PRIVACY.ru.md)).
+- It never installs anything, never runs in the background, never sends your files' contents
+  (except CS2 configs, with password lines removed) and never controls your mouse or
+  keyboard. When you no longer need it, delete the downloaded file: nothing else is left.
+- "What was sent" shows the whole report, except how serious each finding is rated. "End
+  check" stops everything at any moment.
+- Your data goes only to your community's servers and the connection servers they name,
+  never to the SPECTRA project. What is collected and who is responsible for it:
+  [privacy policy](PRIVACY.md) ([кратко по-русски](PRIVACY.ru.md)).
 
 Requirements: Windows 10 22H2 or Windows 11, x64, with the WebView2 Runtime (built into
 Windows 11).
@@ -109,17 +114,21 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 [SignPath Foundation](https://signpath.org).
 
 **Status:** the application to SignPath Foundation is being prepared. Releases up to now,
-including v0.1.0, are **not signed**; each release says whether it is signed. Until then,
+including v0.1.1, are **not signed**; each release says whether it is signed. Until then,
 check a file by its SHA-256 and build attestation ([`SECURITY.md`](SECURITY.md#verifying-a-release)).
 
 How releases are signed, once the application is approved:
 
 - Only files built by this repository's [release workflow](.github/workflows/release.yml)
-  on GitHub-hosted runners, from a tagged commit, are signed: the portable
-  `spectra-<version>-windows-x64.exe`. Its metadata (product name `SPECTRA`, product version
+  on GitHub-hosted runners, from a tagged commit, are signed and released: the portable
+  `spectra-<version>-windows-x64.exe`. A trial signature uses SignPath's test
+  certificate and is never released. Its metadata (product name `SPECTRA`, product version
   equal to the release version) is checked by SignPath before signing.
-- Every signing request is approved by hand by the approver below.
+- Every request to sign a release is approved by hand by the approver below.
 - The signer shown by Windows is **SignPath Foundation**.
+- The signature says who built the file, **not who runs the check**: anyone can run a server
+  for SPECTRA. Look at the address on the consent screen. If someone uses SPECTRA to deceive
+  players, tell us in an [issue](https://github.com/Armatura-Create/spectra/issues).
 
 Team roles:
 
@@ -131,7 +140,7 @@ Team roles:
 
 All team members must use multi-factor authentication on GitHub and SignPath.
 
-Privacy: SPECTRA sends data to the community server the player sees and agrees to; see
+Privacy: SPECTRA sends data to the servers of the community the player sees and agrees to; see
 the [privacy policy](PRIVACY.md). Third-party components and their licenses are in
 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md); the window is drawn by Microsoft Edge
 WebView2, see the [Microsoft Privacy Statement](https://www.microsoft.com/privacy/privacystatement).

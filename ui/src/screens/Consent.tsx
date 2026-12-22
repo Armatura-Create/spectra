@@ -54,33 +54,6 @@ export function Consent({
           <section className="card col-main" aria-labelledby="what">
             <h2 id="what" className="h2" style={{ padding: '16px 20px 8px' }}>{t('consent.what')}</h2>
             <ul className="items">
-              {session.live_media && (
-                <>
-                  <li className="item">
-                    <Monitor color="#79C0FF" />
-                    <div className="item-body">
-                      <strong>{t('consent.screen_title')}</strong>
-                      <span>{t('consent.screen_text')}</span>
-                    </div>
-                  </li>
-                  <li className="item">
-                    <Mic color="#79C0FF" />
-                    <div className="item-body">
-                      <strong>{t('consent.voice_title')}</strong>
-                      <span>{t('consent.voice_text')}</span>
-                    </div>
-                  </li>
-                </>
-              )}
-              {session.recording && (
-                <li className="item item-rec">
-                  <RecordingDot />
-                  <div className="item-body">
-                    <strong>{t('consent.recording_title')}</strong>
-                    <span>{t('consent.recording_text')}</span>
-                  </div>
-                </li>
-              )}
               <li className="item">
                 <Search color="#79C0FF" />
                 <div className="item-body">
@@ -97,6 +70,33 @@ export function Consent({
                   </div>
                 </li>
               )}
+              {session.live_media && (
+                <li className="item">
+                  <Monitor color="#79C0FF" />
+                  <div className="item-body">
+                    <strong>{t('consent.screen_title')}</strong>
+                    <span>{t('consent.screen_text')}</span>
+                  </div>
+                </li>
+              )}
+              {session.recording && (
+                <li className="item item-rec">
+                  <RecordingDot />
+                  <div className="item-body">
+                    <strong>{t('consent.recording_title')}</strong>
+                    <span>{t('consent.recording_text')}</span>
+                  </div>
+                </li>
+              )}
+              {session.live_media && (
+                <li className="item">
+                  <Mic color="#79C0FF" />
+                  <div className="item-body">
+                    <strong>{t('consent.voice_title')}</strong>
+                    <span>{t('consent.voice_text')}</span>
+                  </div>
+                </li>
+              )}
               {session.chat && (
                 <li className="item">
                   <Chat color="#79C0FF" />
@@ -110,6 +110,7 @@ export function Consent({
           </section>
 
           <div className="col-side">
+            <PrivacyNote />
             <section className="card card-pad" aria-labelledby="not" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <h2 id="not" className="h2">{t('consent.not')}</h2>
               <ul className="bullets">
@@ -120,7 +121,6 @@ export function Consent({
                 <li>{t('consent.not_names')}</li>
               </ul>
             </section>
-            <PrivacyNote />
             <section className="card card-pad" aria-label={t('consent.details')}>
               <dl className="dl">
                 {session.media_host && (

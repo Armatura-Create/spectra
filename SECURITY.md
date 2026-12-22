@@ -42,7 +42,7 @@ as untrusted too: it gets no keys, tokens or backend URLs and cannot reach the n
 | Threat | Mitigations | What remains |
 |---|---|---|
 | **Forged client** sends a clean report | Live screen and voice; identity binding on the backend (Steam data, IP, in-game challenge code); signed, replay-protected requests | **High, by design.** An open-source user-mode client can always be rebuilt and modified. The live session is the primary defense; the report is an aid for the admin, never a verdict. |
-| **Malicious backend**: phishing for the screen, probing the disk | Consent screen with the domain shown in full (IDN in Unicode and punycode, mixed alphabets in red); nothing runs without consent; the client never executes anything it receives; rules are declarative data; probes check exact paths only (no wildcards, no listing, no `..`, no device names, network paths or NTFS streams), at most 5000 in 120 s; the player sees every probe in "what was sent" | Probes can tell whether an exact path exists, with admin rights. Before consent the player sees only how many probes there are. |
+| **Malicious backend**: phishing for the screen, probing the disk | Consent screen with the domain shown in full (IDN in Unicode and punycode, mixed alphabets in red); nothing runs without consent; the client never executes anything it receives; rules are declarative data; probes check exact paths only (no wildcards, no listing, no `..`, no device names, network paths or NTFS streams), at most 5000 in 120 s; the player sees every probe in "what was sent" | With admin rights, probes tell whether an exact path exists, the hash and signature of a file, and the value of a registry entry (≤ 1 KiB; values with `password` or `setsteamaccount` in the name or key are redacted). Before consent the player sees only how many probes there are. Anyone can run a server: a signature on the client says nothing about who runs the check. |
 | **Backend serves a modified executable** | SHA-256 in every release and a build provenance attestation; the protocol asks backends to show the hash and the release link | Players rarely compare hashes. Releases are not Authenticode-signed yet ([code signing policy](README.md#code-signing-policy)), so SmartScreen does not help. |
 | **Man in the middle** | HTTPS only, rustls with the system certificate store, no way to turn verification off in releases; no redirects | — |
 | **Stolen session code** | One-time code, short claim deadline, bound to the client's key at claim | The window between download and claim. |
@@ -63,7 +63,9 @@ as untrusted too: it gets no keys, tokens or backend URLs and cannot reach the n
 - install drivers or services, add autostart entries, hide itself, or touch antivirus
   settings;
 - control the mouse or the keyboard: the admin can only talk and write;
-- talk to anyone but the backend of the current session: no telemetry, no update checks.
+- talk to anyone but the backend of the current session, its media server and the STUN/TURN
+  servers it names: no telemetry, no update checks (what Windows and WebView2 do on their own
+  is in the [privacy policy](PRIVACY.md#other-network-requests)).
 
 ## Hardening done before the first release
 

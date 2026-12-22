@@ -342,7 +342,7 @@ SOFTWARE.
 ## Rust crates
 
 Crates linked into the exe (Windows target, without build and dev dependencies):
-- Apache License 2.0 (Apache-2.0): 177 crate(s)
+- Apache License 2.0 (Apache-2.0): 175 crate(s)
 - MIT License (MIT): 61 crate(s)
 - Unicode License v3 (Unicode-3.0): 19 crate(s)
 - BSD 3-Clause "New" or "Revised" License (BSD-3-Clause): 8 crate(s)
@@ -5731,8 +5731,6 @@ limitations under the License.
 ### Apache License 2.0
 
 Used by:
-- [spectra-protocol 0.1.0](https://github.com/Armatura-Create/spectra)
-- [spectra-rules 0.1.0](https://github.com/Armatura-Create/spectra)
 - [cargo-platform 0.3.3](https://github.com/rust-lang/cargo)
 
 ```text
