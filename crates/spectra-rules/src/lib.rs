@@ -42,7 +42,7 @@ pub const MAX_PREDICATES_PER_RULE: usize = 64;
 pub const BUILTIN_PREFIX: &str = "builtin/";
 
 /// Version of the built-in rules shipped with this client.
-pub const BUILTIN_VERSION: &str = "2026.12.4";
+pub const BUILTIN_VERSION: &str = "2026.12.5";
 const BUILTIN_RULES: &str = include_str!("../builtin/meta.json");
 
 /// The built-in meta-indicator rules (DESIGN §10.1).

@@ -29,10 +29,23 @@ pub fn start_type(start: u32) -> &'static str {
     }
 }
 
+/// Whether a loaded module's path lost characters: the kernel lists paths in the
+/// system's ANSI code page, and a letter outside it became `?`, which cannot be part
+/// of a file name. Nothing can be said about the file at such a path, and the real
+/// one is not guessed from the services: a service with a look-alike path to a signed
+/// file would hide the driver that is really loaded. The built-in rule
+/// `loaded-driver-path-unreadable` tells the admin instead.
+pub fn lost_characters(path: &str) -> bool {
+    path.trim_start_matches(r"\??\")
+        .trim_start_matches(r"\\?\")
+        .contains('?')
+}
+
 /// Joins loaded modules (DOS paths) and services by path, case-insensitively.
 /// `meta` gives the file's metadata; `exists` tells whether it is on disk.
 /// `image` is always filled: for a missing file it still carries the path
-/// (loaders delete their driver after loading it; where it was matters).
+/// (loaders delete their driver after loading it; where it was matters). A path
+/// that lost characters is never called missing ([`lost_characters`]).
 /// Sorted by path; returns `(entries, truncated)`.
 pub fn join(
     loaded: &[String],
@@ -76,7 +89,7 @@ pub fn join(
                     .and_then(|s| s.start)
                     .map(|s| start_type(s).to_owned()),
                 image: Some(meta(file)),
-                file_missing: loaded && !on_disk,
+                file_missing: loaded && !on_disk && !lost_characters(&path),
             }
         })
         .collect();
@@ -156,5 +169,29 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_path_that_lost_letters_is_unknown_not_missing() {
+        let lossy = r"C:\Users\????\drv.sys";
+        let service = Service {
+            name: "drv".into(),
+            image: r"C:\Users\Иван\drv.sys".into(),
+            start: Some(3),
+        };
+        let (entries, _) = join(&[lossy.to_owned()], &[service], &meta, &|_| false);
+        let loaded = entries.iter().find(|e| e.loaded).unwrap();
+        assert!(!loaded.file_missing);
+        assert_eq!(loaded.image.as_ref().unwrap().path, lossy);
+        assert!(
+            loaded.service_name.is_none(),
+            "the real path is not guessed"
+        );
+        assert_eq!(entries.len(), 2);
+
+        assert!(lost_characters(lossy));
+        for whole in [r"C:\x.sys", r"\??\UNC\server\x.sys", r"\\?\C:\x.sys"] {
+            assert!(!lost_characters(whole), "{whole}");
+        }
     }
 }

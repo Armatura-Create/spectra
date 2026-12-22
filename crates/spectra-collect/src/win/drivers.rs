@@ -9,6 +9,7 @@
 use spectra_protocol::report::DriverEntry;
 use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS};
 use windows::Win32::Foundation::STATUS_INFO_LENGTH_MISMATCH;
+use windows::Win32::Globalization::{CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
 use windows_registry::LOCAL_MACHINE;
 
 use crate::drivers::{self, Service};
@@ -48,11 +49,11 @@ pub fn loaded_modules() -> Result<Vec<String>, String> {
         }
         status.ok().map_err(|e| e.to_string())?;
         let bytes: Vec<u8> = buffer.iter().flat_map(|w| w.to_le_bytes()).collect();
-        return Ok(parse_modules(&bytes));
+        return Ok(parse_modules(&bytes, CP_ACP));
     }
 }
 
-fn parse_modules(bytes: &[u8]) -> Vec<String> {
+fn parse_modules(bytes: &[u8], code_page: u32) -> Vec<String> {
     let count = bytes
         .get(..4)
         .and_then(|b| b.try_into().ok())
@@ -64,10 +65,35 @@ fn parse_modules(bytes: &[u8]) -> Vec<String> {
         })
         .map(|raw| {
             let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
-            String::from_utf8_lossy(&raw[..end]).into_owned()
+            from_ansi(&raw[..end], code_page)
         })
         .filter(|path| !path.is_empty())
         .collect()
+}
+
+/// Text in `code_page` (the kernel converts module paths to the system's ANSI code
+/// page, e.g. 1251 on Russian Windows) as Unicode.
+fn from_ansi(bytes: &[u8], code_page: u32) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    // SAFETY: the input slice carries its length; no output buffer, only the size.
+    let size =
+        unsafe { MultiByteToWideChar(code_page, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, None) };
+    let mut wide = vec![0u16; usize::try_from(size).unwrap_or(0)];
+    // SAFETY: both slices carry their lengths; `wide` has the size just asked for.
+    let written = unsafe {
+        MultiByteToWideChar(
+            code_page,
+            MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0),
+            bytes,
+            Some(&mut wide),
+        )
+    };
+    match usize::try_from(written) {
+        Ok(n) if n > 0 => String::from_utf16_lossy(&wide[..n.min(wide.len())]),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
 }
 
 /// Kernel and file system driver services (`Type` 1 and 2).
@@ -111,6 +137,11 @@ pub fn collect() -> Collected<Vec<DriverEntry>> {
         collected.note("services", e);
         Vec::new()
     });
+    if loaded.iter().any(|path| drivers::lost_characters(path)) {
+        collected
+            .limitations
+            .push("some_driver_paths_lost_characters".into());
+    }
     let (entries, truncated) = drivers::join(
         &loaded,
         &services,
@@ -141,8 +172,24 @@ mod tests {
         bytes[at..at + name.len()].copy_from_slice(name);
         let second = MODULES_OFFSET + MODULE_SIZE + FULL_PATH_OFFSET;
         bytes[second..second + 7].copy_from_slice(b"\\x\\a.sys"[..7].as_ref());
-        let modules = parse_modules(&bytes);
+        let modules = parse_modules(&bytes, CP_ACP);
         assert_eq!(modules.len(), 2);
         assert_eq!(modules[0], r"\SystemRoot\system32\ntoskrnl.exe");
+    }
+
+    /// Issue #1: the path of a driver in a Cyrillic folder was read as UTF-8, so its
+    /// file was "missing".
+    #[test]
+    fn module_paths_are_read_in_the_ansi_code_page() {
+        let mut bytes = vec![0u8; MODULES_OFFSET + MODULE_SIZE];
+        bytes[..4].copy_from_slice(&1u32.to_le_bytes());
+        // `\??\C:\Users\Иван\WinDivert64.sys` in code page 1251.
+        let name = b"\\??\\C:\\Users\\\xC8\xE2\xE0\xED\\WinDivert64.sys";
+        let at = MODULES_OFFSET + FULL_PATH_OFFSET;
+        bytes[at..at + name.len()].copy_from_slice(name);
+        assert_eq!(
+            parse_modules(&bytes, 1251),
+            [r"\??\C:\Users\Иван\WinDivert64.sys"]
+        );
     }
 }

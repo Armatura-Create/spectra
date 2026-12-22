@@ -1,6 +1,6 @@
 {
   "id": "builtin",
-  "version": "2026.12.4",
+  "version": "2026.12.5",
   "rules": [
     {
       "id": "builtin/elevated-with-another-account",
@@ -166,6 +166,20 @@
       "when": { "match": { "fact": "inventory.drivers", "where": [
         { "field": "loaded", "is": { "eq": true } },
         { "field": "file_missing", "is": { "eq": true } } ] } }
+    },
+    {
+      "id": "builtin/loaded-driver-path-unreadable",
+      "version": 1,
+      "title": "Loaded kernel driver whose path Windows could not give in full",
+      "category": "kernel",
+      "severity": "medium",
+      "confidence": "low",
+      "evidence_class": "indicator",
+      "explanation": "Windows lists loaded drivers in its old (ANSI) text encoding. Letters that do not exist in it came back as question marks, so SPECTRA could not find the file of this driver: its signature and whether it is still on disk are unknown. It happens when a folder is named in another alphabet than the one Windows uses for old programs.",
+      "advice": "Look in the driver list for a service with the same file name: it has the full path. Ask the player to open that folder and show the file and its digital signature (Properties). A driver from a folder with odd letters and no such service deserves questions.",
+      "when": { "match": { "fact": "inventory.drivers", "where": [
+        { "field": "loaded", "is": { "eq": true } },
+        { "field": "image.path", "is": { "regex": "^(\\\\\\?\\?\\\\|[A-Za-z]:|\\\\Device\\\\)[^?]*\\?" } } ] } }
     },
     {
       "id": "builtin/driver-from-user-folder",

@@ -4,7 +4,8 @@
 //!
 //! Policy (deliberately blunt, because cfg syntax is loose):
 //! - in `.cfg` files, any line mentioning a secret keyword is replaced entirely;
-//! - in command lines / launch options, the value after a secret keyword is replaced.
+//! - in command lines / launch options, the value after a secret keyword is replaced;
+//! - a registry value whose name or key has a secret keyword is not read (D48).
 
 /// Case-insensitive markers of secrets: `rcon_password`, `sv_password`,
 /// `password`, `sv_setsteamaccount` (game server login token, GSLT).
@@ -12,7 +13,8 @@ pub const SECRET_KEYWORDS: [&str; 2] = ["password", "setsteamaccount"];
 pub const REDACTED_LINE: &str = "// [redacted by SPECTRA: line contained a secret]";
 pub const REDACTED_VALUE: &str = "[redacted]";
 
-fn is_secret(text: &str) -> bool {
+/// Whether `text` (a line, an argument, a registry key or value name) speaks of a secret.
+pub fn is_secret(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     SECRET_KEYWORDS.iter().any(|k| lower.contains(k))
 }

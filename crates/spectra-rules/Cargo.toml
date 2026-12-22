@@ -7,6 +7,9 @@ rust-version.workspace = true
 # Reusable by any backend, open or closed, for server-side matching (D26, like D33).
 license = "Apache-2.0"
 repository.workspace = true
+# Not on crates.io (yet): use a git or path dependency. The licence list (about.toml) also
+# recognizes our own crates by this.
+publish = false
 
 [dependencies]
 regex.workspace = true

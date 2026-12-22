@@ -157,9 +157,64 @@ fn own_process_is_listed_with_its_image() {
     );
     // Unsigned image (D28): its command line is collected.
     assert!(entry.command_line.is_some());
-    // D44: the client marks itself, and only itself.
+    // D44: the client marks itself, and nothing but itself (D47: its copies).
     assert!(entry.is_client);
-    assert_eq!(processes.value.iter().filter(|p| p.is_client).count(), 1);
+    for p in processes.value.iter().filter(|p| p.is_client) {
+        let hash = |e: &spectra_protocol::report::FileMeta| e.sha256.clone();
+        assert_eq!(p.image.as_ref().and_then(hash), hash(image), "{}", p.name);
+    }
+}
+
+/// D47, issue #1: a second running copy of the client is the client too, whatever
+/// its file is called; another program next to it is not.
+#[test]
+fn a_running_copy_of_the_client_is_the_client() {
+    struct Running(std::process::Child, PathBuf);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+            let _ = std::fs::remove_file(&self.1);
+        }
+    }
+    let start = |from: &Path, name: &str, args: &[&str]| {
+        let file = std::env::temp_dir().join(format!("{}-{name}", std::process::id()));
+        std::fs::copy(from, &file).unwrap();
+        let child = std::process::Command::new(&file)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        Running(child, file)
+    };
+    let me = std::env::current_exe().unwrap();
+    let copy = start(
+        &me,
+        "copy.exe",
+        &["--ignored", "--exact", "helper_that_waits_to_be_listed"],
+    );
+    let ping = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32/ping.exe");
+    let other = start(&ping, "other.exe", &["-n", "60", "127.0.0.1"]);
+
+    let processes = process::processes().value;
+    let listed = |child: &Running| {
+        processes
+            .iter()
+            .find(|p| p.pid == child.0.id())
+            .expect("child listed")
+            .is_client
+    };
+    assert!(listed(&copy));
+    assert!(!listed(&other));
+}
+
+/// Not a test: `a_running_copy_of_the_client_is_the_client` runs it in a copy of
+/// this binary and stops it.
+#[test]
+#[ignore = "helper process"]
+fn helper_that_waits_to_be_listed() {
+    std::thread::sleep(std::time::Duration::from_secs(60));
 }
 
 #[test]
@@ -297,6 +352,45 @@ fn registry_probes_read_values_of_allowed_types_only() {
     assert_eq!(multi.exists, Some(true));
     assert_eq!(multi.error.as_deref(), Some(code::UNSUPPORTED_VALUE_TYPE));
     assert!(multi.registry.is_none(), "no data from a refused type");
+}
+
+/// D48: whatever the server asks for, a value that speaks of a password stays here.
+#[test]
+fn registry_values_with_secret_names_are_not_sent() {
+    use ProbeData::*;
+    const SMB: &str = r"HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters";
+    let probes = [
+        probe(
+            "secret",
+            ProbeKind::RegistryValue,
+            SMB,
+            Some("EnablePlainTextPassword"),
+            &[Exists, Value],
+        ),
+        probe(
+            "plain",
+            ProbeKind::RegistryValue,
+            SMB,
+            Some("ServiceDll"),
+            &[Exists, Value],
+        ),
+    ];
+    let results = run_probes(&probes, &ProbeContext::default());
+    let of = |id: &str| results.iter().find(|r| r.probe_id == id).unwrap();
+    let secret = of("secret");
+    assert_eq!((secret.exists, secret.error.as_deref()), (Some(true), None));
+    let answer = secret.registry.as_ref().unwrap();
+    assert_eq!(answer.value_type.as_deref(), Some("dword"));
+    assert_eq!(answer.value.as_deref(), Some("[redacted]"));
+    let plain = of("plain").registry.as_ref().unwrap();
+    assert!(
+        plain
+            .value
+            .as_deref()
+            .unwrap()
+            .to_lowercase()
+            .ends_with("wkssvc.dll")
+    );
 }
 
 /// Variables come from the player's profile in the registry, not from this

@@ -1,7 +1,7 @@
 # SPECTRA protocol 1.0
 
 > License: Apache-2.0. Audience: developers of community backends.
-> Status: stable, spoken by client 0.1.0. Changes follow semver: a MINOR only adds (§4), a MAJOR gets a new `/vN` prefix.
+> Status: stable, spoken by clients 0.1.x. Changes follow semver: a MINOR only adds (§4), a MAJOR gets a new `/vN` prefix.
 > Practical advice on top of this contract: [`docs/BACKEND_GUIDE.md`](../docs/BACKEND_GUIDE.md).
 > Key words MUST, SHOULD, MAY are used as in RFC 2119.
 
@@ -109,18 +109,20 @@ payload = METHOD "\n" PATH_AND_QUERY "\n" TIMESTAMP "\n" NONCE "\n" hex(SHA-256(
   - `inventory.cs2.trusted_launch` is CS2’s own record (`trustedlaunch.cfg`) of third-party modules that were loaded into the game, within the inventory window: unique paths with the number of launches, the latest launch (CS2 keeps ~7-minute precision) and the file as it is on disk now (`null` if deleted).
   - System and history facts:
     - `environment.os.boot_time` is the last boot as Windows reports it; with Fast Startup a shutdown is not a boot.
-    - `inventory.processes[].is_client` is `true` for exactly one process: the SPECTRA client itself (its own process id). Until releases are code-signed the client runs unsigned, often from Downloads; the built-in rules skip it, and your rules can do the same with `{"field": "is_client", "is": {"eq": false}}`.
-    - `inventory.drivers` joins loaded kernel modules and driver services by path. `image` always carries the path, also when the file is gone (`file_missing: true`, nothing else known about it).
+    - `inventory.processes[].is_client` is `true` for the SPECTRA client: its own process and, since client 0.1.1, any other running copy of the same executable (same SHA-256; players start the file twice). Client 0.1.0 marked only its own process. Until releases are code-signed the client runs unsigned, often from Downloads; the built-in rules skip it, and your rules can do the same with `{"field": "is_client", "is": {"eq": false}}`.
+    - `identity_binding.challenge`: `issued` is `true` if the client had an in-game code before it sent the report (in the claim response or as `challenge_issued`; a code sent later is not in the report). `displayed_at` is when the window first showed a code, by the player's own clock (`timing.clock_skew_ms` says how far off it is); client 0.1.0 always sent `null`.
+    - `inventory.drivers` joins loaded kernel modules and driver services by path. `image` always carries the path, also when the file is gone (`file_missing: true`, nothing else known about it). Windows lists loaded modules in its ANSI code page: a path that lost letters there has `?` in their place, `file_missing` is `false` and the signature is `not_checked` because nothing is known about the file. The `drivers` check then says `some_driver_paths_lost_characters`, and a built-in rule reports the driver.
     - `inventory.pca` (Windows 11 22H2+) is the Program Compatibility Assistant's record: the last launch of each program, no hashes. `inventory.amcache` is always empty: the hive is held by the system, and `history.amcache` says `amcache_locked_by_system`.
     - `inventory.eventlog[].summary` is written by the client in English from the event's fields. User names are left out.
     - `inventory.prefetch[].referenced_executables` are paths as Windows records them (`\VOLUME{…}\…`). Data files are not sent.
-    - `inventory.devices[].instance_id`: a USB or HID device's own serial number is replaced with `[serial]`. Vendor and product ids stay.
+    - `inventory.devices[].instance_id`: a device's own serial number and the address of a Bluetooth device are replaced with `[serial]` (client 0.1.0: only USB and HID serial numbers). Vendor and product ids stay.
   - History checks state what they cover: `coverage.from` is where the data really starts. Logs and the change journal roll over by size, often within days or hours, so it can be later than the requested window.
   - Some limitation codes are facts that rules can match (`checks` by `id` and `limitations`):
     - `history.prefetch`: `prefetch_disabled`, `sysmain_disabled`, `prefetch_empty`;
     - `history.usn`: `usn_journal_created_in_window`, `usn_journal_shorter_than_window`, `usn_journal_inactive`;
     - `history.eventlog` and `codeintegrity`: `<log>_log_shorter_than_window`, `<log>_log_requires_administrator`, where `<log>` is `security`, `system` or `code_integrity`;
     - `history.pca`: `pca_record_not_present` (Windows 10 and early Windows 11);
+    - `drivers`: `some_driver_paths_lost_characters`;
     - any check: `requires_administrator`. The client always runs elevated, so seeing it means something went wrong.
   - `checks` are in execution order, which is fixed for a client version. The last one is `rules`: the evaluation of the built-in rules and yours. It is `partial` if some rules were rejected (`rules.rejected`) and `failed` if the evaluation did not finish; then `findings` is empty and means nothing.
   - Reading the report: a check with `status: "completed"` and no findings is clean **within its stated limitations**. `partial`, `failed`, `unavailable` and `skipped` are never clean. `findings[].evidence[].ref` points into `inventory`. The client never computes an overall verdict, and you SHOULD NOT present one as automatic.
@@ -138,7 +140,7 @@ payload = METHOD "\n" PATH_AND_QUERY "\n" TIMESTAMP "\n" NONCE "\n" hex(SHA-256(
 - **Probe results** (`inventory.probes`, one per probe, sorted by `probe_id`):
   - `exists` is filled whenever it could be determined, whether or not `exists` was in `collect`. `null` means "unknown": see `error`.
   - Files: `file` holds only what was asked for. `metadata` gives size, times and PE version info; `sha256` gives the hash (or `sha256_skipped`); `signature` gives the Authenticode result (otherwise `signature.status` is `not_checked`). A folder may be probed for existence and metadata; asking it for `sha256` or `signature` gives `error: "directory"`.
-  - Registry: `registry.last_write` only with `metadata`; `value_type` and `value` only with `value`. Numbers are decimal strings, `expand_sz` is not expanded, strings are cut to 1 KiB (`error: "value_truncated"`, `value` holds the first 1 KiB). Other value types are not read (`error: "unsupported_value_type"`).
+  - Registry: `registry.last_write` only with `metadata`; `value_type` and `value` only with `value`. Numbers are decimal strings, `expand_sz` is not expanded, strings are cut to 1 KiB (`error: "value_truncated"`, `value` holds the first 1 KiB). Other value types are not read (`error: "unsupported_value_type"`). If the value name or the key path contains `password` or `setsteamaccount` (any case), the value is not read either: `value` is `"[redacted]"`, with its `value_type` and no error (since client 0.1.1).
   - `error` codes: `variable_unresolved` (e.g. `%CS2%` without CS2), `invalid_path`, `device_name` (a component such as `CON` or `COM1`: never opened), `network_path` (UNC path or network drive: never touched, the client talks only to your backend), `access_denied`, `os_error_<n>` (Windows error number), `directory`, `unsupported_value_type`, `malformed_value`, `value_truncated`, `not_run_time_budget` (the 120 s budget ran out before this probe).
   - Device names, network paths and NTFS streams (`file:stream`) are never probed: the client refuses them before touching the disk. Every other exact path is probed.
   - The `probes` check is `partial` if any probe has an error other than `value_truncated`, and `partial` with `truncated: true` if the budget ran out. Without probes it is `skipped` (`no_probes_in_session`).

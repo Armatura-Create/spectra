@@ -17,6 +17,7 @@ use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE, Type, USERS};
 
 use super::{filetime_rfc3339, from_wide, wide};
 use crate::probes::{Variables, code, cut_registry_string, expand_references};
+use crate::redact;
 
 // `GetDriveTypeW` results (WinBase.h).
 const DRIVE_NO_ROOT_DIR: u32 = 1;
@@ -113,34 +114,40 @@ fn last_write(key: &Key) -> Option<String> {
     filetime_rfc3339(time)
 }
 
+/// Name of a value type probes may read (D27).
+fn type_name(ty: Type) -> Option<&'static str> {
+    match ty {
+        Type::U32 => Some("dword"),
+        Type::U64 => Some("qword"),
+        Type::String => Some("sz"),
+        Type::ExpandString => Some("expand_sz"),
+        _ => None,
+    }
+}
+
 /// `(type, text, cut)` of a DWORD/QWORD/SZ/EXPAND_SZ value (D27); numbers as
 /// decimal strings, strings unexpanded and cut to 1 KiB.
 fn render(value: &windows_registry::Value) -> Result<(&'static str, String, bool), &'static str> {
+    let name = type_name(value.ty()).ok_or(code::UNSUPPORTED_VALUE_TYPE)?;
     match value.ty() {
         Type::U32 => {
             let bytes: [u8; 4] = value
                 .get(..4)
                 .and_then(|b| b.try_into().ok())
                 .ok_or(code::MALFORMED_VALUE)?;
-            Ok(("dword", u32::from_le_bytes(bytes).to_string(), false))
+            Ok((name, u32::from_le_bytes(bytes).to_string(), false))
         }
         Type::U64 => {
             let bytes: [u8; 8] = value
                 .get(..8)
                 .and_then(|b| b.try_into().ok())
                 .ok_or(code::MALFORMED_VALUE)?;
-            Ok(("qword", u64::from_le_bytes(bytes).to_string(), false))
+            Ok((name, u64::from_le_bytes(bytes).to_string(), false))
         }
-        ty @ (Type::String | Type::ExpandString) => {
+        _ => {
             let (text, cut) = cut_registry_string(from_wide(value.as_wide()));
-            let name = if ty == Type::String {
-                "sz"
-            } else {
-                "expand_sz"
-            };
             Ok((name, text, cut))
         }
-        _ => Err(code::UNSUPPORTED_VALUE_TYPE),
     }
 }
 
@@ -176,11 +183,14 @@ pub fn registry(probe: &Probe, player_sid: Option<&str>) -> Result<RegistryAnswe
     if !wants(ProbeData::Value) {
         return Ok((true, metadata, None));
     }
-    if !matches!(
-        ty,
-        Type::U32 | Type::U64 | Type::String | Type::ExpandString
-    ) {
+    let Some(ty) = type_name(ty) else {
         return Ok((true, metadata, Some(code::UNSUPPORTED_VALUE_TYPE)));
+    };
+    // D48: a server must not get, say, the password of Windows autologon.
+    if redact::is_secret(name) || redact::is_secret(&probe.path) {
+        details.value_type = Some(ty.into());
+        details.value = Some(redact::REDACTED_VALUE.into());
+        return Ok((true, Some(details), None));
     }
     let value = key.get_value(name).map_err(|e| error_code(&e))?;
     match render(&value) {

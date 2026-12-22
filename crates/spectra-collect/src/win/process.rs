@@ -127,6 +127,22 @@ fn command_line(process: HANDLE) -> Option<String> {
     Some(crate::redact::arguments(&line))
 }
 
+/// The player may have started SPECTRA twice: the other copy is the client too
+/// (D47). Recognized by the content of its file, not by its name. The hash is that
+/// of the file the process really runs: Windows reports a running image's current
+/// path (it follows a rename) and does not let the file be written.
+fn mark_client_copies(entries: &mut [ProcessEntry], own_pid: u32) {
+    let hash = |e: &ProcessEntry| e.image.as_ref().and_then(|i| i.sha256.clone());
+    let Some(own) = entries.iter().find(|e| e.pid == own_pid).and_then(hash) else {
+        return;
+    };
+    for entry in entries {
+        if hash(entry).as_deref() == Some(own.as_str()) {
+            entry.is_client = true;
+        }
+    }
+}
+
 /// All processes with image metadata (cached per path) and, per D28, the command
 /// line of `cs2.exe` and of processes whose image is not validly signed.
 pub fn processes() -> Collected<Vec<ProcessEntry>> {
@@ -186,6 +202,7 @@ pub fn processes() -> Collected<Vec<ProcessEntry>> {
         entries.push(entry);
     }
     entries.sort_by_key(|e| e.pid);
+    mark_client_copies(&mut entries, own_pid);
 
     let mut collected = Collected::completed(entries);
     if unopened > 0 {

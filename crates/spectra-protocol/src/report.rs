@@ -326,7 +326,8 @@ pub struct ProcessEntry {
     pub owner_sid: Option<String>,
     /// Only for `cs2.exe` and processes with an unsigned/invalid image (D28).
     pub command_line: Option<String>,
-    /// This is the SPECTRA client itself (its own PID, D44).
+    /// This is the SPECTRA client: its own process, or another running copy of
+    /// the same executable (same SHA-256; D44, D47).
     pub is_client: bool,
 }
 

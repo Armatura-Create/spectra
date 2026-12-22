@@ -146,6 +146,7 @@ const TEXT = {
       some_processes_not_openable_with_limited_access: 'A few system processes cannot be opened even for reading their path. This is normal.',
       no_memory_or_module_inspection: 'Process memory and loaded modules are not read (by design): an injection into the game is not visible here.',
       kernel_rootkits_can_hide_from_user_mode: 'A rootkit driver can hide from this check.',
+      some_driver_paths_lost_characters: 'Windows gave some driver paths with “?” instead of letters: whether those files exist is unknown.',
       bam_keeps_recent_entries_only: 'Windows keeps only recent entries here.',
       amcache_locked_by_system: 'Windows does not let even an administrator read Amcache. This check is always unavailable.',
       pca_keeps_last_launch_only: 'Only the last launch of each program is kept.',
@@ -324,6 +325,7 @@ const TEXT = {
       no_memory_or_module_inspection:
         'Память процессов и загруженные модули не читаются (так задумано): инъекцию в игру здесь не видно.',
       kernel_rootkits_can_hide_from_user_mode: 'Драйвер-руткит может спрятаться от этой проверки.',
+      some_driver_paths_lost_characters: 'Windows отдала часть путей драйверов со знаками «?» вместо букв: есть ли эти файлы на диске, неизвестно.',
       bam_keeps_recent_entries_only: 'Windows хранит здесь только недавние записи.',
       amcache_locked_by_system: 'Windows не даёт прочитать Amcache даже администратору. Эта проверка всегда недоступна.',
       pca_keeps_last_launch_only: 'Хранится только последний запуск каждой программы.',

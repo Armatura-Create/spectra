@@ -622,3 +622,44 @@ fn the_client_itself_is_not_an_unsigned_program_from_a_user_folder() {
         format!("inventory.processes[{client}]")
     );
 }
+
+/// Issue #1: nothing is known about the file of a driver whose path lost letters in
+/// the ANSI code page. It is not "missing", and it does not pass unnoticed either.
+#[test]
+fn a_loaded_driver_with_an_unreadable_path_is_reported() {
+    let builtin = builtin().unwrap();
+    let (engine, rejected) = Engine::compile(&[(&builtin, RuleSource::Builtin)]);
+    assert!(rejected.is_empty(), "{rejected:?}");
+    let rule = "builtin/loaded-driver-path-unreadable";
+    let mut report = example_report();
+    assert!(!ids(&engine.evaluate(&report)).contains(&rule));
+
+    let image = report["inventory"]["processes"][0]["image"].clone();
+    let mut fires = |path: &str| {
+        let mut driver = json!({
+            "name": "drv.sys", "loaded": true, "service_name": null, "start_type": null,
+            "image": image, "file_missing": false
+        });
+        driver["image"]["path"] = json!(path);
+        driver["image"]["signature"]["status"] = json!("not_checked");
+        report["inventory"]["drivers"] = json!([driver]);
+        let findings = engine.evaluate(&report);
+        assert!(!ids(&findings).contains(&"builtin/loaded-driver-file-missing"));
+        ids(&findings).contains(&rule)
+    };
+    for lost in [
+        r"C:\Users\????\drv.sys",
+        // A volume without a drive letter, a network path.
+        r"\Device\HarddiskVolume1\?\drv.sys",
+        r"\??\UNC\server\c$\?\drv.sys",
+    ] {
+        assert!(fires(lost), "{lost}");
+    }
+    for whole in [
+        r"C:\x.sys",
+        r"\??\UNC\server\x.sys",
+        r"\Device\HarddiskVolume1\x.sys",
+    ] {
+        assert!(!fires(whole), "{whole}");
+    }
+}

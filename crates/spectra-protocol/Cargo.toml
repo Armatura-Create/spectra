@@ -6,6 +6,9 @@ rust-version.workspace = true
 # Part of the contract: Apache-2.0 so any backend, open or closed, can reuse it (D33).
 license = "Apache-2.0"
 repository.workspace = true
+# Not on crates.io (yet): use a git or path dependency. The licence list (about.toml) also
+# recognizes our own crates by this.
+publish = false
 
 [dependencies]
 base64.workspace = true

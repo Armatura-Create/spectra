@@ -1089,7 +1089,7 @@
           ]
         },
         "is_client": {
-          "description": "This is the SPECTRA client itself (its own PID, D44).",
+          "description": "This is the SPECTRA client: its own process, or another running copy of\nthe same executable (same SHA-256; D44, D47).",
           "type": "boolean"
         },
         "name": {
