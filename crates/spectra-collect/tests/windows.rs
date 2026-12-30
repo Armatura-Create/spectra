@@ -26,6 +26,16 @@ fn system_dll_is_valid_through_a_catalog_or_embedded_signature() {
 }
 
 #[test]
+fn version_strings_are_read_whole() {
+    let system32 = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let info = signature::version_info(&Path::new(&system32).join("System32").join("kernel32.dll"))
+        .expect("version info");
+    assert_eq!(info.company.as_deref(), Some("Microsoft Corporation"));
+    assert!(info.product.is_some_and(|p| p.contains("Windows")));
+    assert!(info.file_version.is_some_and(|v| v.starts_with("10.0")));
+}
+
+#[test]
 fn this_test_binary_is_verified_unsigned_and_missing_files_are_not_checked() {
     let me = std::env::current_exe().unwrap();
     assert_eq!(signature::verify(&me).status, SignatureStatus::Unsigned);

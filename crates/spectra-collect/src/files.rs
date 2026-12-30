@@ -169,6 +169,22 @@ pub fn read_tail(path: &Path, max: usize) -> io::Result<(String, bool)> {
     Ok((String::from_utf8_lossy(&bytes[start..]).into_owned(), cut))
 }
 
+/// Up to `count` UTF-16 units of `block` from byte `offset`, fewer if the block ends
+/// first. Files state the length of their version strings themselves, and a broken or
+/// packed one states more than it has.
+#[cfg(any(windows, test))]
+pub(crate) fn wide_units(block: &[u8], offset: usize, count: usize) -> Vec<u16> {
+    block
+        .get(offset..)
+        .unwrap_or_default()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .take(count)
+        .map(|unit| u16::from_le_bytes(*unit))
+        .collect()
+}
+
 #[cfg(windows)]
 fn signature(path: &Path) -> SignatureInfo {
     crate::win::signature::verify(path)
@@ -222,6 +238,16 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn a_stated_length_never_reads_past_the_block() {
+        let block = [b'a', 0, b'b', 0, b'c'];
+        assert_eq!(wide_units(&block, 0, 1), [97]);
+        assert_eq!(wide_units(&block, 0, 256), [97, 98]);
+        assert_eq!(wide_units(&block, 2, 256), [98]);
+        assert!(wide_units(&block, 5, 256).is_empty());
+        assert!(wide_units(&block, usize::MAX, 256).is_empty());
     }
 
     #[test]

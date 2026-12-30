@@ -39,6 +39,7 @@ use windows::core::{GUID, PCWSTR};
 
 use super::{from_wide, wide};
 use crate::appx::{self, PackageCheck};
+use crate::files;
 
 const MAX_NAME_CHARS: usize = 256;
 
@@ -383,11 +384,14 @@ pub fn version_info(path: &Path) -> Option<VersionInfo> {
         .ok()?
     };
 
-    let query = |sub: &str| -> Option<(*const u8, u32)> {
+    // Where a value starts inside `block`, and its length as the resource states it.
+    // The length comes from the file, so it is a claim: it is checked before reading.
+    let query = |sub: &str| -> Option<(usize, usize)> {
         let sub_w = wide(sub);
         let mut pointer = std::ptr::null_mut();
         let mut len = 0u32;
-        // SAFETY: `block` holds the version resource; the returned pointer points into it.
+        // SAFETY: `block` holds the version resource; valid out pointers. The returned
+        // pointer is only compared with `block`, never read through.
         let ok = unsafe {
             VerQueryValueW(
                 block.as_ptr().cast(),
@@ -396,26 +400,24 @@ pub fn version_info(path: &Path) -> Option<VersionInfo> {
                 &mut len,
             )
         };
-        (ok.as_bool() && !pointer.is_null() && len > 0)
-            .then_some((pointer.cast::<u8>().cast_const(), len))
+        if !ok.as_bool() || pointer.is_null() || len == 0 {
+            return None;
+        }
+        let offset = pointer.addr().checked_sub(block.as_ptr().addr())?;
+        Some((offset, len as usize))
     };
-    let (translation, len) = query(r"\VarFileInfo\Translation")?;
+    let (offset, len) = query(r"\VarFileInfo\Translation")?;
     if len < 4 {
         return None;
     }
-    // SAFETY: at least 4 bytes (language, code page) inside `block`; unaligned read.
-    let (lang, codepage) = unsafe {
-        (
-            std::ptr::read_unaligned(translation.cast::<u16>()),
-            std::ptr::read_unaligned(translation.add(2).cast::<u16>()),
-        )
+    let translation = files::wide_units(&block, offset, 2);
+    let &[lang, codepage] = translation.as_slice() else {
+        return None;
     };
     let field = |name: &str| -> Option<String> {
-        let (pointer, chars) = query(&format!(r"\StringFileInfo\{lang:04x}{codepage:04x}\{name}"))?;
-        let chars = (chars as usize).min(MAX_NAME_CHARS);
-        // SAFETY: VerQueryValueW returns `chars` UTF-16 units inside `block`.
-        let units = unsafe { std::slice::from_raw_parts(pointer.cast::<u16>(), chars) };
-        Some(from_wide(units)).filter(|s| !s.is_empty())
+        let (offset, chars) = query(&format!(r"\StringFileInfo\{lang:04x}{codepage:04x}\{name}"))?;
+        let units = files::wide_units(&block, offset, chars.min(MAX_NAME_CHARS));
+        Some(from_wide(&units)).filter(|s| !s.is_empty())
     };
     Some(VersionInfo {
         company: field("CompanyName"),
